@@ -14,6 +14,8 @@ It is a Bloom Script app: `app.sh` draws every screen with Bloom's own verbs, an
 
 The sign-in is saved in `$CONFIG_PATH/Grout/config.json`. A downloaded game shows in Bloom's menus the next time the system's list loads. A `*` before a game or a BIOS file means it is already on the card.
 
+**Folder Mapping** shows where each RomM platform's games go. Most platforms find their Bloom folder by its tag, for example `gba` goes to `roms/Game Boy Advance (GBA)`. Pick a platform to send its games to another Bloom system folder, to set it back to **Automatic**, or to choose **Don't download**. A platform with no folder is hidden from browsing until it has one. Only Bloom's own `Name (TAG)` folders are offered, because the tag picks the emulator. Mappings are stored on the card and survive signing in again.
+
 **BIOS Files** lists the systems Bloom plays that have BIOS files in RomM. Inside one, pick a single file to fetch (or replace) it, or pick **Download all missing**. Files go to `bios/`, except Neo Geo CD (`bios/neocd/`), Sharp X68000 (`bios/keropi/`) and PICO-8 (`bios/PICO8/`), as Bloom's `bios/README.txt` asks.
 
 ## How it works
@@ -41,6 +43,9 @@ test/                 app.sh tests against stubbed Bloom verbs and a fake grout-
 | `grout-cli platforms [--bios]` | `id<TAB>Name (count)` for platforms Bloom has a folder for |
 | `grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]` | total, then `id<TAB>label` |
 | `grout-cli download <id>` | percentages 0 to 100, one per line, piped straight into `progress` |
+| `grout-cli mappings` | `slug<TAB>Name: where its games go` for every platform with games |
+| `grout-cli folders` | Bloom's system folders, one per line |
+| `grout-cli map <slug> <folder>\|auto\|skip` | sets where a platform's games go |
 | `grout-cli bios <platform-id>` | `id<TAB>label` per BIOS file |
 | `grout-cli bios-download <platform-id> [<bios-id>]` | percentages; without an id, every file not on the card |
 
