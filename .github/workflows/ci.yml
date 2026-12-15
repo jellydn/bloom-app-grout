@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # BusyBox ash is the shell Bloom runs app.sh in, so the shell tests use it.
+      - name: Install shell tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq busybox dash shellcheck zip
+      - run: make check
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install zip
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zip
+      - run: make release
+      - name: Publish Grout.app.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Grout.app.zip --title "$GITHUB_REF_NAME" --generate-notes
