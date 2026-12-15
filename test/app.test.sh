@@ -136,4 +136,14 @@ run_app "signed-in revoked" "Browse Platforms"
 check "says the sign-in is no longer valid" 1 "$(saw 'MESSAGE: Your RomM sign-in is no longer valid')"
 check "offers the saved server again" 1 "$(saw 'KEYBOARD: RomM server address default http://romm.local')"
 
+# --- Sync Saves shows what moved; an old sign-in leads to pairing again -----
+run_app "signed-in" "Sync Saves"
+check "syncs with a summary file" 1 "$(saw 'CLI: sync --summary')"
+check "shows the progress of the sync" 1 "$(saw 'PROGRESS: Syncing saves... (ended at 100)')"
+check "shows what the sync did" 1 "$(saw 'MESSAGE: Sent 2, received 1.')"
+
+run_app "signed-in needs-pairing" "Sync Saves" YES
+check "asks to sign in again for sync" 1 "$(saw 'CONFIRM: Save sync needs a new sign-in by QR code')"
+check "goes on to sign in again" 1 "$(saw 'KEYBOARD: RomM server address default http://romm.local')"
+
 exit "$fail"

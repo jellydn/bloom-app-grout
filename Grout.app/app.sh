@@ -21,6 +21,7 @@ LOG_FILE="${LOGS_PATH:-$RUN_DIR}/Grout.app.log"
 PAGE_SIZE=50
 EXIT_NEED_LOGIN=3
 EXIT_NO_DEVICE_PAIRING=4
+EXIT_NEED_PAIRING=5
 TAB="$(printf '\t')"
 PREV_PAGE="< Previous page"
 NEXT_PAGE="Next page >"
@@ -81,6 +82,10 @@ show_error() {
     if [ "$1" = "$EXIT_NEED_LOGIN" ]; then
         message "Your RomM sign-in is no longer valid. Please sign in again." title "Signed Out"
         sign_in
+        return
+    fi
+    if [ "$1" = "$EXIT_NEED_PAIRING" ]; then
+        confirm "Save sync needs a new sign-in by QR code (RomM 5.0 or newer). Sign in again now?" title "Sign In Again" action "SIGN IN" cancel "BACK" && sign_in
         return
     fi
     se_text="$(head -n 3 "$ERR" 2>/dev/null)"
@@ -444,6 +449,15 @@ search_games() {
     browse_roms "\"$sg_text\"" --search "$sg_text"
 }
 
+# RomM decides which way each save goes; grout-cli writes what it did to a
+# file, because its output is the progress bar.
+sync_saves() {
+    ss_summary="$RUN_DIR/sync_summary"
+    rm -f "$ss_summary"
+    run_download "Syncing saves..." sync --summary "$ss_summary" || return
+    message "$(cat "$ss_summary" 2>/dev/null)" title "Sync Saves"
+}
+
 account() {
     "$GROUT_CLI" status >"$OUT" 2>"$ERR" || { show_error "$?"; return; }
     ac_user="$(cut -f1 "$OUT")"
@@ -458,11 +472,12 @@ account() {
 main_menu() {
     mm_last=""
     while :; do
-        mm_choice="$(list_items "Grout" "$mm_last" "Browse Platforms" "Search Games" "BIOS Files" "Folder Mapping" "Account")" || return
+        mm_choice="$(list_items "Grout" "$mm_last" "Browse Platforms" "Search Games" "Sync Saves" "BIOS Files" "Folder Mapping" "Account")" || return
         mm_last="$mm_choice"
         case "$mm_choice" in
             "Browse Platforms") browse_platforms ;;
             "Search Games") search_games ;;
+            "Sync Saves") sync_saves ;;
             "BIOS Files") bios_menu ;;
             "Folder Mapping") folder_mapping ;;
             "Account") account ;;

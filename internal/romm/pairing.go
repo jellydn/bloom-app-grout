@@ -10,10 +10,14 @@ import (
 // link as a QR code, and polls until someone approves it in RomM's web UI.
 // Nothing has to be typed on the handheld beyond the server address.
 
-// PairingScopes are what this app uses: browsing, downloading games, and
-// BIOS files. RomM refuses users.* scopes for devices, so me.read is how the
-// app learns whose account it is.
-var PairingScopes = []string{"me.read", "platforms.read", "roms.read", "firmware.read"}
+// PairingScopes are what this app uses: browsing, downloading games and
+// BIOS files, and save sync (assets.* for saves, devices.* for the sync
+// session and this handheld's sync record). RomM refuses users.* scopes for
+// devices, so me.read is how the app learns whose account it is.
+var PairingScopes = []string{
+	"me.read", "platforms.read", "roms.read", "firmware.read",
+	"assets.read", "assets.write", "devices.read", "devices.write",
+}
 
 type PairingRequest struct {
 	ClientDeviceIdentifier string   `json:"client_device_identifier"`
@@ -53,31 +57,36 @@ var (
 	ErrPairingExpired  = errors.New("the pairing request expired; start again")
 )
 
+// PairedDevice is what an approved pairing yields: a token bound to the
+// device entry RomM made for this handheld. Sync calls name that entry.
+type PairedDevice struct {
+	AccessToken string `json:"access_token"`
+	DeviceID    string `json:"device_id"`
+}
+
 // PollPairing asks once whether the request has been answered and returns
 // the token when it was approved.
-func (c *Client) PollPairing(ctx context.Context, deviceCode string) (string, error) {
-	var resp struct {
-		AccessToken string `json:"access_token"`
-	}
+func (c *Client) PollPairing(ctx context.Context, deviceCode string) (PairedDevice, error) {
+	var resp PairedDevice
 	err := c.call(ctx, http.MethodPost, "/api/auth/device/token", nil, map[string]string{"device_code": deviceCode}, &resp)
 	var se *StatusError
 	if errors.As(err, &se) && se.Code == http.StatusBadRequest {
 		switch se.Detail {
 		case "authorization_pending":
-			return "", ErrPairingPending
+			return resp, ErrPairingPending
 		case "slow_down":
-			return "", ErrPairingSlowDown
+			return resp, ErrPairingSlowDown
 		case "access_denied":
-			return "", ErrPairingDenied
+			return resp, ErrPairingDenied
 		case "expired_token":
-			return "", ErrPairingExpired
+			return resp, ErrPairingExpired
 		}
 	}
 	if err != nil {
-		return "", err
+		return resp, err
 	}
 	if resp.AccessToken == "" {
-		return "", errors.New("the server approved the pairing without a token")
+		return resp, errors.New("the server approved the pairing without a token")
 	}
-	return resp.AccessToken, nil
+	return resp, nil
 }

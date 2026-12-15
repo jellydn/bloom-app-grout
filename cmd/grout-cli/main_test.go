@@ -3,10 +3,14 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +32,15 @@ type stubRomM struct {
 	// pollAnswers are the device-token answers in order; "" means approved.
 	pollAnswers []string
 	pairings    []map[string]any
+
+	// syncOperations is the JSON list negotiate answers with.
+	syncOperations string
+	negotiations   []map[string]any
+	uploads        []*http.Request
+	uploadedFiles  []string
+	saveContent    map[int][]byte
+	confirms       []map[string]any
+	completions    []map[string]any
 }
 
 func newStubRomM(t *testing.T) *stubRomM {
@@ -151,6 +164,46 @@ func newStubRomM(t *testing.T) *stubRomM {
 		fmt.Sscan(r.PathValue("id"), &id)
 		w.Header().Set("Content-Length", fmt.Sprint(len(s.content[id])))
 		w.Write(s.content[id])
+	}))
+	mux.HandleFunc("POST /api/sync/negotiate", authed(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.negotiations = append(s.negotiations, body)
+		fmt.Fprintf(w, `{"session_id":77,"operations":%s}`, cmp.Or(s.syncOperations, "[]"))
+	}))
+	mux.HandleFunc("POST /api/saves", authed(func(w http.ResponseWriter, r *http.Request) {
+		file, _, err := r.FormFile("saveFile")
+		if err != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		data, _ := io.ReadAll(file)
+		s.uploads = append(s.uploads, r)
+		s.uploadedFiles = append(s.uploadedFiles, string(data))
+		fmt.Fprint(w, `{"id":500}`)
+	}))
+	mux.HandleFunc("GET /api/saves/{id}/content", authed(func(w http.ResponseWriter, r *http.Request) {
+		var id int
+		fmt.Sscan(r.PathValue("id"), &id)
+		if r.URL.Query().Get("optimistic") != "false" || r.URL.Query().Get("device_id") != "d1" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Write(s.saveContent[id])
+	}))
+	mux.HandleFunc("POST /api/saves/{id}/downloaded", authed(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		body["save_id"] = r.PathValue("id")
+		s.confirms = append(s.confirms, body)
+		fmt.Fprint(w, `{}`)
+	}))
+	mux.HandleFunc("POST /api/sync/sessions/{id}/complete", authed(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		body["session"] = r.PathValue("id")
+		s.completions = append(s.completions, body)
+		fmt.Fprint(w, `{"session":{}}`)
 	}))
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
@@ -400,7 +453,7 @@ func TestPairShowsQRWaitsForApprovalAndSignsIn(t *testing.T) {
 		t.Errorf("waited %v, want %v", *waits, wantWaits)
 	}
 	req := server.pairings[0]
-	if req["name"] != "Bloom (brick)" || fmt.Sprint(req["requested_scopes"]) != "[me.read platforms.read roms.read firmware.read]" {
+	if req["name"] != "Bloom (brick)" || fmt.Sprint(req["requested_scopes"]) != "[me.read platforms.read roms.read firmware.read assets.read assets.write devices.read devices.write]" {
 		t.Errorf("pairing request was %v", req)
 	}
 	if status, err := cli(t, "status"); err != nil || status != "dung\t"+server.URL+"\n" {
@@ -582,5 +635,147 @@ func TestMappingAPlatformMakesItsGamesDownloadable(t *testing.T) {
 	out, _ = cli(t, "mappings")
 	if !strings.Contains(out, "psx\tPS1: PSX\n") || !strings.Contains(out, "n64\tNintendo 64: PSX (mapped)\n") {
 		t.Fatalf("mappings after re-sign-in: %q", out)
+	}
+}
+
+// pairIn signs in by QR pairing, the only sign-in that gives a device id.
+func pairIn(t *testing.T, server *stubRomM) {
+	t.Helper()
+	instantPolls(t)
+	server.pollAnswers = []string{""}
+	if _, err := cli(t, "pair", server.URL, filepath.Join(t.TempDir(), "qr.png")); err != nil {
+		t.Fatalf("pair: %v", err)
+	}
+}
+
+// newSaveCard adds what save sync reads to a card: the saves folder, and the
+// core Bloom runs a system on, named as Bloom recorded it once it ran.
+func newSaveCard(t *testing.T) (romsPath, savesPath string) {
+	romsPath = newCard(t)
+	root := filepath.Dir(romsPath)
+	savesPath = filepath.Join(root, "saves")
+	t.Setenv("SDCARD_PATH", root)
+	t.Setenv("SAVES_PATH", savesPath)
+	writeFile(t, filepath.Join(root, "_system", "emus", "PSX.cfg"), "# PSX\ncore=pcsx_rearmed\ncores=pcsx_rearmed\n")
+	writeFile(t, filepath.Join(root, "config", "core_names.txt"), "gpsp=gpSP\npcsx_rearmed=PCSX-ReARMed\n")
+	writeFile(t, filepath.Join(romsPath, "Game Boy Advance (GBA)", "Pokemon Emerald.gba"), "rom")
+	writeFile(t, filepath.Join(romsPath, "PlayStation (PSX)", "Game", "Game.m3u"), "Game (Disc 1).cue\n")
+	return romsPath, savesPath
+}
+
+func writeFile(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func md5Hex(data string) string {
+	sum := md5.Sum([]byte(data))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestSyncSendsCardSavesAndWritesServerSavesWhereBloomReadsThem(t *testing.T) {
+	server := newStubRomM(t)
+	_, savesPath := newSaveCard(t)
+	pairIn(t, server)
+	writeFile(t, filepath.Join(savesPath, "gpSP", "Pokemon Emerald.srm"), "emerald-save")
+	writeFile(t, filepath.Join(savesPath, "gpSP", "Homebrew.srm"), "not a RomM game")
+	server.saveContent = map[int][]byte{9: []byte("psx-save-from-phone")}
+	server.syncOperations = `[
+		{"action":"upload","rom_id":1,"file_name":"Pokemon Emerald.srm","slot":"autosave"},
+		{"action":"download","rom_id":3,"save_id":9,"file_name":"Game [2026-12-01].srm","slot":"autosave"},
+		{"action":"conflict","rom_id":2,"save_id":8,"file_name":"Mario 64.srm"}
+	]`
+	summary := filepath.Join(t.TempDir(), "summary")
+
+	out, err := cli(t, "sync", "--summary", summary)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if !strings.HasSuffix(out, "100\n") {
+		t.Errorf("sync printed %q, want percentages ending at 100", out)
+	}
+
+	// Only the save of a game RomM knows is sent, named by the core folder.
+	n := server.negotiations[0]
+	saves, _ := n["saves"].([]any)
+	if n["device_id"] != "d1" || len(saves) != 1 {
+		t.Fatalf("negotiated %v, want this device and one save", n)
+	}
+	save := saves[0].(map[string]any)
+	if save["rom_id"] != 1.0 || save["slot"] != "autosave" || save["emulator"] != "gpSP" ||
+		save["content_hash"] != md5Hex("emerald-save") || save["file_size_bytes"] != 12.0 {
+		t.Errorf("sent save %v", save)
+	}
+	if fmt.Sprint(n["rom_ids"]) != "[1 3]" && fmt.Sprint(n["rom_ids"]) != "[3 1]" {
+		t.Errorf("scoped to %v, want the two games on the card", n["rom_ids"])
+	}
+
+	if len(server.uploads) != 1 || server.uploadedFiles[0] != "emerald-save" {
+		t.Fatalf("uploaded %q", server.uploadedFiles)
+	}
+	q := server.uploads[0].URL.Query()
+	if q.Get("rom_id") != "1" || q.Get("slot") != "autosave" || q.Get("device_id") != "d1" || q.Get("session_id") != "77" {
+		t.Errorf("upload query %v", q)
+	}
+
+	// PSX never saved here, so its save goes in the folder of the core Bloom
+	// runs it on, named after the game's folder.
+	got, err := os.ReadFile(filepath.Join(savesPath, "PCSX-ReARMed", "Game.srm"))
+	if err != nil || string(got) != "psx-save-from-phone" {
+		t.Fatalf("downloaded save: %q, %v", got, err)
+	}
+	if len(server.confirms) != 1 || server.confirms[0]["save_id"] != "9" || server.confirms[0]["content_hash"] != md5Hex("psx-save-from-phone") {
+		t.Errorf("confirmed %v", server.confirms)
+	}
+
+	if len(server.completions) != 1 || server.completions[0]["session"] != "77" ||
+		server.completions[0]["operations_completed"] != 2.0 || server.completions[0]["operations_failed"] != 0.0 {
+		t.Errorf("completed %v", server.completions)
+	}
+	text, _ := os.ReadFile(summary)
+	want := "Sent 1, received 1.\nChanged on two devices: 1. Pick which to keep in RomM, then sync again.\n"
+	if string(text) != want {
+		t.Errorf("summary %q, want %q", text, want)
+	}
+}
+
+func TestSyncBacksUpASaveBeforeReplacingIt(t *testing.T) {
+	server := newStubRomM(t)
+	_, savesPath := newSaveCard(t)
+	pairIn(t, server)
+	local := filepath.Join(savesPath, "gpSP", "Pokemon Emerald.srm")
+	writeFile(t, local, "old-save")
+	server.saveContent = map[int][]byte{4: []byte("newer-save")}
+	server.syncOperations = `[{"action":"download","rom_id":1,"save_id":4,"file_name":"x.srm"}]`
+
+	if _, err := cli(t, "sync"); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if got, _ := os.ReadFile(local); string(got) != "newer-save" {
+		t.Errorf("save is %q, want the server's", got)
+	}
+	backups, _ := filepath.Glob(filepath.Join(savesPath, "gpSP", ".backup", `Pokemon Emerald \[*\].srm`))
+	if len(backups) != 1 {
+		t.Fatalf("backups: %v", backups)
+	}
+	if got, _ := os.ReadFile(backups[0]); string(got) != "old-save" {
+		t.Errorf("backup holds %q, want the old save", got)
+	}
+}
+
+func TestSyncNeedsAPairedDevice(t *testing.T) {
+	server := newStubRomM(t)
+	newSaveCard(t)
+	signIn(t, server) // a pairing code gives a token without a device
+	if _, err := cli(t, "sync"); err != errNeedPairing {
+		t.Fatalf("got %v, want errNeedPairing", err)
+	}
+	if len(server.negotiations) != 0 {
+		t.Error("sync must not start without a device")
 	}
 }

@@ -48,7 +48,7 @@ func Install(ctx context.Context, d Downloader, rom romm.Rom, dir string, onProg
 	partial := filepath.Join(dir, ".grout-"+strconv.Itoa(rom.ID)+".part")
 	defer os.Remove(partial)
 
-	err := writeSynced(partial, func(w io.Writer) error {
+	err := WriteSynced(partial, func(w io.Writer) error {
 		return d.DownloadContent(ctx, rom, w, onProgress)
 	})
 	if err != nil {
@@ -105,7 +105,7 @@ func InstallFirmware(ctx context.Context, d FirmwareDownloader, fw romm.Firmware
 	}
 	partial := filepath.Join(dir, ".grout-bios-"+strconv.Itoa(fw.ID)+".part")
 	defer os.Remove(partial)
-	err := writeSynced(partial, func(w io.Writer) error {
+	err := WriteSynced(partial, func(w io.Writer) error {
 		return d.DownloadFirmware(ctx, fw, w, onProgress)
 	})
 	if err != nil {
@@ -114,7 +114,8 @@ func InstallFirmware(ctx context.Context, d FirmwareDownloader, fw romm.Firmware
 	return target, os.Rename(partial, target)
 }
 
-func writeSynced(path string, fill func(io.Writer) error) error {
+// WriteSynced fills a new file and flushes it to the card before closing it.
+func WriteSynced(path string, fill func(io.Writer) error) error {
 	file, err := os.Create(path)
 	if err != nil {
 		return err

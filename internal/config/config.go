@@ -15,6 +15,9 @@ type Config struct {
 	// ClientDeviceID lets RomM recognise this handheld when it pairs again,
 	// so a re-pair updates its device entry instead of adding another.
 	ClientDeviceID string `json:"client_device_id,omitempty"`
+	// DeviceID is RomM's id for this handheld, from pairing. Save sync names
+	// it, so a sign-in made with a pairing code (no device) cannot sync.
+	DeviceID string `json:"device_id,omitempty"`
 	// PlatformDirs maps a RomM platform slug to a folder name under the roms
 	// path, for systems the built-in table does not cover.
 	PlatformDirs map[string]string `json:"platform_dirs,omitempty"`

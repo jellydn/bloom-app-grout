@@ -18,10 +18,13 @@
 //	grout-cli bios-download <platform-id> [<bios-id>]
 //	                                           prints percentages; without an id it
 //	                                           fetches every file not on the card
+//	grout-cli sync [--summary FILE]            syncs battery saves, prints percentages,
+//	                                           writes what it did to FILE
 //
 // Errors go to stderr as one sentence a player can read. The exit code is 0
 // on success, 3 when there is no valid sign-in, 4 when the server is too old
-// for pairing (use login), and 1 for anything else.
+// for pairing (use login), 5 when save sync needs a new QR pairing, and 1 for
+// anything else.
 package main
 
 import (
@@ -60,11 +63,13 @@ const (
 	exitError           = 1
 	exitNeedLogin       = 3
 	exitNoDevicePairing = 4
+	exitNeedPairing     = 5
 )
 
 var (
 	errNeedLogin       = errors.New("not signed in")
 	errNoDevicePairing = errors.New("this RomM server is older than 5.0, so it pairs with a code instead")
+	errNeedPairing     = errors.New("save sync needs this handheld paired by QR code with RomM 5.0 or newer; sign in again")
 )
 
 func main() {
@@ -78,6 +83,8 @@ func main() {
 		os.Exit(exitNeedLogin)
 	case errors.Is(err, errNoDevicePairing):
 		os.Exit(exitNoDevicePairing)
+	case errors.Is(err, errNeedPairing):
+		os.Exit(exitNeedPairing)
 	}
 	os.Exit(exitError)
 }
@@ -87,6 +94,8 @@ type env struct {
 	configFile string
 	romsPath   string
 	biosPath   string
+	savesPath  string
+	sdcardPath string
 	// platform is Bloom's short device name, such as "brick". It names the
 	// handheld in RomM's device list.
 	platform string
@@ -102,6 +111,10 @@ func loadEnv() env {
 		romsPath:   os.Getenv("ROMS_PATH"),
 		biosPath:   os.Getenv("BIOS_PATH"),
 		platform:   os.Getenv("PLATFORM"),
+		// The guest profile keeps its own saves under CONFIG_PATH, and Bloom
+		// exports SAVES_PATH for whichever profile is active.
+		savesPath:  os.Getenv("SAVES_PATH"),
+		sdcardPath: os.Getenv("SDCARD_PATH"),
 	}
 	if path := os.Getenv("GROUT_CONFIG"); path != "" {
 		e.configFile = path
@@ -112,12 +125,18 @@ func loadEnv() env {
 	if e.biosPath == "" {
 		e.biosPath = "/mnt/SDCARD/bios"
 	}
+	if e.savesPath == "" {
+		e.savesPath = "/mnt/SDCARD/saves"
+	}
+	if e.sdcardPath == "" {
+		e.sdcardPath = "/mnt/SDCARD"
+	}
 	return e
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: grout-cli login|status|logout|platforms|roms|download")
+		return errors.New("usage: grout-cli pair|login|status|logout|platforms|roms|download|mappings|folders|map|bios|bios-download|sync")
 	}
 	e := loadEnv()
 	cfg, err := config.Load(e.configFile)
@@ -160,6 +179,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return listBios(ctx, client, e, cfg, rest, out)
 	case "bios-download":
 		return downloadBios(ctx, client, e, cfg, rest, out)
+	case "sync":
+		return syncSaves(ctx, client, e, cfg, rest, out)
 	}
 	return fmt.Errorf("unknown command %q", command)
 }
@@ -179,6 +200,9 @@ func login(ctx context.Context, e env, args []string, out io.Writer) error {
 		return err
 	}
 	cfg, _ := config.Load(e.configFile)
+	// A code-made token belongs to no device, so an older pairing's device
+	// must not be named with it.
+	cfg.DeviceID = ""
 	return saveSignIn(ctx, e, cfg, server, token, out)
 }
 
@@ -265,10 +289,11 @@ func pair(ctx context.Context, e env, args []string, out io.Writer) error {
 		if err := pollWait(ctx, interval); err != nil {
 			return err
 		}
-		token, err := client.PollPairing(ctx, p.DeviceCode)
+		paired, err := client.PollPairing(ctx, p.DeviceCode)
 		switch {
 		case err == nil:
-			return saveSignIn(ctx, e, cfg, server, token, out)
+			cfg.DeviceID = paired.DeviceID
+			return saveSignIn(ctx, e, cfg, server, paired.AccessToken, out)
 		case errors.Is(err, romm.ErrPairingPending):
 			failures = 0
 		case errors.Is(err, romm.ErrPairingSlowDown):

@@ -297,6 +297,11 @@ func (c *Client) call(ctx context.Context, method, path string, params url.Value
 	if err != nil {
 		return err
 	}
+	return c.send(req, result)
+}
+
+// send runs a request and decodes its JSON answer into result.
+func (c *Client) send(req *http.Request, result any) error {
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return connectionError(err)

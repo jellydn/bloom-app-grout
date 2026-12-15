@@ -158,8 +158,8 @@ func (d *RomDirs) Tag(slug string) string {
 	if dir == "" {
 		return ""
 	}
-	if m := tagPattern.FindStringSubmatch(filepath.Base(dir)); m != nil {
-		return m[1]
+	if tag := TagOf(dir); tag != "" {
+		return tag
 	}
 	return filepath.Base(dir)
 }
