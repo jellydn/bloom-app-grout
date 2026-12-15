@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 )
 
 // platformTags maps RomM platform slugs to Bloom tags, best first. Several
@@ -76,8 +77,11 @@ var tagPattern = regexp.MustCompile(`\(([^()]+)\)\s*$`)
 type RomDirs struct {
 	root  string
 	byTag map[string]string
-	// overrides maps a RomM slug to a folder name under root, for systems the
-	// table does not know or a user who keeps games elsewhere.
+	// names lists the system folders, in the order the card returns them.
+	names []string
+	// overrides maps a RomM slug to a folder the player chose, for systems
+	// the table does not know or games kept elsewhere. An empty name means
+	// the player chose not to download that platform.
 	overrides map[string]string
 }
 
@@ -93,26 +97,59 @@ func ScanRomDirs(root string, overrides map[string]string) (*RomDirs, error) {
 		if !entry.IsDir() {
 			continue
 		}
+		// Only tagged folders: the tag picks the emulator, so Bloom cannot
+		// play a game in any other folder.
 		if m := tagPattern.FindStringSubmatch(entry.Name()); m != nil {
 			dirs.byTag[m[1]] = entry.Name()
+			dirs.names = append(dirs.names, entry.Name())
 		}
 	}
 	return dirs, nil
 }
 
-// For returns the folder a platform's games go in, or "" when Bloom has no
-// folder for it. Folders are never created here: Bloom ships a folder for
+// Folders lists the system folders a platform can be mapped to.
+func (d *RomDirs) Folders() []string {
+	return d.names
+}
+
+// Has reports whether name is one of the system folders.
+func (d *RomDirs) Has(name string) bool {
+	return slices.Contains(d.names, name)
+}
+
+// For returns the folder a platform's games go in, or "" when they have no
+// place on the card. Folders are never created here: Bloom ships a folder for
 // every system it can play, so a missing one means a game would not run.
 func (d *RomDirs) For(slug string) string {
-	if name, ok := d.overrides[slug]; ok && name != "" {
+	if name, mapped := d.overrides[slug]; mapped {
+		// A mapped folder renamed or deleted since is not silently swapped
+		// for another; the mapping screen shows it as missing.
+		if d.Has(name) {
+			return filepath.Join(d.root, name)
+		}
+		return ""
+	}
+	if name := d.Automatic(slug); name != "" {
 		return filepath.Join(d.root, name)
 	}
+	return ""
+}
+
+// Automatic is the folder a platform gets without a mapping, or "".
+func (d *RomDirs) Automatic(slug string) string {
 	for _, tag := range platformTags[slug] {
 		if name, ok := d.byTag[tag]; ok {
-			return filepath.Join(d.root, name)
+			return name
 		}
 	}
 	return ""
+}
+
+// Mapped returns the player's choice for a platform: a folder name, "" for
+// "don't download", and ok false when the platform uses Automatic.
+func (d *RomDirs) Mapped(slug string) (name string, ok bool) {
+	name, ok = d.overrides[slug]
+	return name, ok
 }
 
 // Tag returns the tag of the folder a platform maps to, for short labels.

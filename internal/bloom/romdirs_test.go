@@ -6,26 +6,31 @@ import (
 	"testing"
 )
 
-func TestRomDirsFindsFoldersByTag(t *testing.T) {
+func TestRomDirsFindsFoldersByTagAndHonoursMappings(t *testing.T) {
 	root := t.TempDir()
 	// A renamed folder keeps its tag; a folder without a tag is ignored.
-	for _, dir := range []string{"My Genesis Games (GEN)", "Famicom (FC)", "Super Nintendo (SNES)", "Downloads"} {
+	for _, dir := range []string{"My Genesis Games (GEN)", "Famicom (FC)", "Super Nintendo (SNES)", "Game Boy Advance (GBA)", "Downloads"} {
 		os.MkdirAll(filepath.Join(root, dir), 0o755)
 	}
 	os.WriteFile(filepath.Join(root, "Game Boy (GB)"), nil, 0o644) // a file, not a folder
 
-	dirs, err := ScanRomDirs(root, map[string]string{"n64": "Nintendo 64 (N64)"})
+	dirs, err := ScanRomDirs(root, map[string]string{
+		"gb-hacks": "Game Boy Advance (GBA)", // a platform the table does not know
+		"snes":     "",                       // the player chose not to download it
+		"gbc":      "Game Boy Color (GBC)",   // mapped to a folder since deleted
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]string{
-		"genesis": "My Genesis Games (GEN)",
-		"nes":     "Famicom (FC)",          // NES is missing, so its twin is used
-		"sfam":    "Super Nintendo (SNES)", // SFC is missing
-		"n64":     "Nintendo 64 (N64)",     // from the override
-		"gb":      "",
-		"psx":     "",
-		"unknown": "",
+		"genesis":  "My Genesis Games (GEN)",
+		"nes":      "Famicom (FC)",          // NES is missing, so its twin is used
+		"sfam":     "Super Nintendo (SNES)", // SFC is missing
+		"gb-hacks": "Game Boy Advance (GBA)",
+		"snes":     "", // skipped, though its folder exists
+		"gbc":      "", // not swapped for another folder
+		"gb":       "",
+		"unknown":  "",
 	}
 	for slug, want := range cases {
 		got := dirs.For(slug)
@@ -38,6 +43,9 @@ func TestRomDirsFindsFoldersByTag(t *testing.T) {
 	}
 	if tag := dirs.Tag("nes"); tag != "FC" {
 		t.Errorf("Tag(nes) = %q, want FC", tag)
+	}
+	if dirs.Has("Downloads") || !dirs.Has("Famicom (FC)") {
+		t.Errorf("only tagged folders can be mapped to: %v", dirs.Folders())
 	}
 }
 

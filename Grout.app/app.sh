@@ -25,6 +25,8 @@ TAB="$(printf '\t')"
 PREV_PAGE="< Previous page"
 NEXT_PAGE="Next page >"
 ALL_MISSING="Download all missing"
+MAP_AUTOMATIC="Automatic"
+MAP_SKIP="Don't download"
 # How long to wait for RomM to report an approval after the player presses A.
 # grout-cli polls every 5 seconds, so two polls fit.
 APPROVAL_WAIT="${GROUT_APPROVAL_WAIT:-12}"
@@ -305,6 +307,50 @@ bios_menu() {
     done
 }
 
+# Where each RomM platform's games go. Most find their Bloom folder by its
+# tag; this is for the ones that do not, or that the player wants elsewhere
+# or not at all.
+folder_mapping() {
+    if ! cli "Loading platforms..." mappings; then
+        show_error "$cli_rc"
+        return
+    fi
+    cp "$OUT" "$RUN_DIR/mappings"
+    if [ ! -s "$RUN_DIR/mappings" ]; then
+        message "Your RomM server has no games yet." title "Folder Mapping"
+        return
+    fi
+    fm_last=""
+    while :; do
+        set --
+        while IFS="$TAB" read -r fm_slug fm_label; do
+            set -- "$@" "$fm_label"
+        done <"$RUN_DIR/mappings"
+        fm_choice="$(list_items "Folder Mapping" "$fm_last" "$@")" || return
+        fm_slug="$(id_for "$fm_choice" "$RUN_DIR/mappings")"
+        [ -n "$fm_slug" ] || continue
+        fm_last="$fm_choice"
+
+        "$GROUT_CLI" folders >"$RUN_DIR/folders" 2>"$ERR" || { show_error "$?"; continue; }
+        set -- "$MAP_AUTOMATIC" "$MAP_SKIP"
+        while IFS= read -r fm_folder; do
+            set -- "$@" "$fm_folder"
+        done <"$RUN_DIR/folders"
+        fm_target="$(list_items "${fm_choice%: *}" "" "$@")" || continue
+        case "$fm_target" in
+            "$MAP_AUTOMATIC") fm_target=auto ;;
+            "$MAP_SKIP") fm_target=skip ;;
+        esac
+        "$GROUT_CLI" map "$fm_slug" "$fm_target" 2>"$ERR" || { show_error "$?"; continue; }
+
+        # The label carries the new folder, so reload and keep the cursor on
+        # the same platform.
+        "$GROUT_CLI" mappings >"$RUN_DIR/mappings" 2>"$ERR" || { show_error "$?"; return; }
+        fm_last="$(awk -F "$TAB" -v slug="$fm_slug" '$1 == slug { print $2; exit }' "$RUN_DIR/mappings")"
+        notify "Saved" for 1
+    done
+}
+
 # One page of games at a time: RomM pages its results, and a list of
 # thousands would take Bloom a long time to draw.
 browse_roms() {
@@ -371,7 +417,7 @@ browse_platforms() {
     fi
     cp "$OUT" "$RUN_DIR/platforms"
     if [ ! -s "$RUN_DIR/platforms" ]; then
-        message "Your RomM server has no games for the systems Bloom plays." title "Platforms"
+        message "Your RomM server has no games for the systems Bloom plays. Use Folder Mapping to give a system a folder." title "Platforms"
         return
     fi
     bp_last=""
@@ -412,12 +458,13 @@ account() {
 main_menu() {
     mm_last=""
     while :; do
-        mm_choice="$(list_items "Grout" "$mm_last" "Browse Platforms" "Search Games" "BIOS Files" "Account")" || return
+        mm_choice="$(list_items "Grout" "$mm_last" "Browse Platforms" "Search Games" "BIOS Files" "Folder Mapping" "Account")" || return
         mm_last="$mm_choice"
         case "$mm_choice" in
             "Browse Platforms") browse_platforms ;;
             "Search Games") search_games ;;
             "BIOS Files") bios_menu ;;
+            "Folder Mapping") folder_mapping ;;
             "Account") account ;;
         esac
     done
