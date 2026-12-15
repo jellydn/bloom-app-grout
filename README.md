@@ -46,7 +46,7 @@ test/                 app.sh tests against stubbed Bloom verbs and a fake grout-
 
 Errors go to stderr as one readable sentence. Exit code 3 means "sign in again", and 4 means "this server is older than RomM 5.0, so use `login`".
 
-`app.sh` runs `pair` as a background job. It shows the QR once the first line appears, and reads the exit code with `wait` when the job ends. The pairing asks for `me.read`, `platforms.read`, `roms.read` and `firmware.read`, which is only what the app uses today. Save sync (P2) will need `assets.*` and `devices.*`, so players will pair once more then.
+`app.sh` runs `pair` as a background job. It shows the QR once the first line appears, and reads the exit code with `wait` when the job ends. The pairing asks for `me.read`, `platforms.read`, `roms.read` and `firmware.read`, which is only what the app uses today. Save sync (P3) will need `assets.*` and `devices.*`, so players will pair once more then.
 
 ## Development
 
@@ -84,8 +84,9 @@ These findings check the original plan against the sources: the Grout and RomM s
 |---|---|---|
 | P0 | Sign in with a pairing code, list playable platforms, browse and search by page, download with progress, unpack multi-file games, mark installed games | **Done** |
 | P1 | QR device pairing on RomM 5.0+ (typed code kept for older servers); BIOS download into `bios/` and Bloom's subfolders | **Done** |
-| P1 | Cover art with `list ... art`, if Bloom's own scraper is not enough | Optional |
-| P2 | Save sync through RomM's `/api/sync/negotiate`, reading `$SAVES_PATH` | Later |
+| P2 | Folder mapping: send a platform's games to any Bloom system folder, back to Automatic, or nowhere; browse and download honour it | **Done** |
+| P3 | Save sync through RomM's `/api/sync/negotiate`, reading `$SAVES_PATH` | Later |
+| Optional | Cover art with `list ... art`, if Bloom's own scraper is not enough | Optional |
 
 ## Not verified on a device
 

@@ -111,6 +111,19 @@ run_app "signed-in" "BIOS Files" "Neo Geo CD (2 files)" "* neocd_f.rom - 128 KB"
 check "asks before replacing one file, by name" 1 "$(saw 'CONFIRM: Download neocd_f.rom?')"
 check "fetches the one file by id" 1 "$(saw 'CLI: bios-download 14 41')"
 
+# --- Folder mapping ------------------------------------------------------------
+run_app "signed-in" "Folder Mapping" "Nintendo 64: no folder" "PlayStation (PSX)" \
+    "Nintendo 64: PSX (mapped)" "Don't download" \
+    "Game Boy Advance: GBA" "Automatic"
+check "lists where every platform's games go" 1 "$(saw 'CLI: mappings')"
+check "offers automatic, skip and each Bloom folder" 1 "$(saw '| Don'"'"'t download')"
+check "titles the folder choice with the platform" 1 "$(saw '| Nintendo 64')"
+check "maps the platform to the chosen folder" 1 "$(saw 'CLI: map n64 PlayStation (PSX)')"
+check "keeps the cursor on the platform after it changes" 1 "$(saw '| Nintendo 64: PSX (mapped)')"
+check "maps Don't download to skip" 1 "$(saw 'CLI: map n64 skip')"
+check "maps Automatic to auto" 1 "$(saw 'CLI: map gba auto')"
+check "confirms each change" 3 "$(grep -c '^NOTIFY: Saved' "$TRANSCRIPT")"
+
 # --- A failed download explains itself ---------------------------------------
 run_app "signed-in download-fails" "Search Games" "x" "* [GBA] Pokemon Emerald - 16.0 MB" YES
 check "skips sign-in when already signed in" 0 "$(saw 'CLI: pair')"

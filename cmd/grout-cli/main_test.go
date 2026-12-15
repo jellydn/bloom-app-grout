@@ -518,3 +518,63 @@ func mustOpen(t *testing.T, path string) *os.File {
 	t.Cleanup(func() { f.Close() })
 	return f
 }
+
+func TestMappingAPlatformMakesItsGamesDownloadable(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+
+	out, err := cli(t, "mappings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every platform with games, including N64, which browsing hides.
+	want := "gba\tGame Boy Advance: GBA\nn64\tNintendo 64: no folder\npsx\tPS1: PSX\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	folders, _ := cli(t, "folders")
+	if !strings.Contains(folders, "Game Boy Advance (GBA)\n") {
+		t.Fatalf("folders: %q", folders)
+	}
+
+	if _, err := cli(t, "map", "n64", "Downloads"); err == nil {
+		t.Fatal("mapping to a folder Bloom does not have must fail")
+	}
+	if _, err := cli(t, "map", "n64", "PlayStation (PSX)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli(t, "map", "psx", "skip"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = cli(t, "mappings")
+	want = "gba\tGame Boy Advance: GBA\nn64\tNintendo 64: PSX (mapped)\npsx\tPS1: not downloaded\n"
+	if out != want {
+		t.Fatalf("after mapping got %q, want %q", out, want)
+	}
+
+	// N64 now browses and downloads into its folder; PS1 is gone from browsing.
+	out, _ = cli(t, "platforms")
+	if out != "10\tGame Boy Advance (1)\n11\tNintendo 64 (1)\n" {
+		t.Fatalf("platforms after mapping: %q", out)
+	}
+	if _, err := cli(t, "download", "2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(romsPath, "PlayStation (PSX)", "Mario 64.z64")); err != nil {
+		t.Fatalf("game not in the mapped folder: %v", err)
+	}
+	if _, err := cli(t, "download", "3"); err == nil {
+		t.Fatal("a skipped platform must not download")
+	}
+
+	// Automatic puts it back, and a re-sign-in keeps the card's mappings.
+	if _, err := cli(t, "map", "psx", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	signIn(t, server)
+	out, _ = cli(t, "mappings")
+	if !strings.Contains(out, "psx\tPS1: PSX\n") || !strings.Contains(out, "n64\tNintendo 64: PSX (mapped)\n") {
+		t.Fatalf("mappings after re-sign-in: %q", out)
+	}
+}

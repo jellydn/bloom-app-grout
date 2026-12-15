@@ -11,6 +11,9 @@
 //	grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]
 //	                                           prints the total, then "<id>\t<label>"
 //	grout-cli download <rom-id>                prints percentages, one per line
+//	grout-cli mappings                         prints "<slug>\t<Name>: <where games go>"
+//	grout-cli folders                          prints Bloom's system folders, one per line
+//	grout-cli map <slug> <folder>|auto|skip    sets where a platform's games go
 //	grout-cli bios <platform-id>               prints "<id>\t<label>" per BIOS file
 //	grout-cli bios-download <platform-id> [<bios-id>]
 //	                                           prints percentages; without an id it
@@ -142,6 +145,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return listRoms(ctx, client, e, cfg, rest, out)
 	case "download":
 		return download(ctx, client, e, cfg, rest, out)
+	case "mappings":
+		return listMappings(ctx, client, e, cfg, out)
+	case "folders":
+		return listFolders(e, cfg, out)
+	case "map":
+		return setMapping(e, cfg, rest)
 	case "bios":
 		return listBios(ctx, client, e, cfg, rest, out)
 	case "bios-download":
@@ -324,6 +333,88 @@ func listPlatforms(ctx context.Context, client *romm.Client, e env, cfg config.C
 		}
 	}
 	return nil
+}
+
+// listMappings shows where each RomM platform's games go, including the
+// platforms the browse list hides because they have nowhere to go.
+func listMappings(ctx context.Context, client *romm.Client, e env, cfg config.Config, out io.Writer) error {
+	platforms, err := client.Platforms(ctx)
+	if err != nil {
+		return err
+	}
+	dirs, err := bloom.ScanRomDirs(e.romsPath, cfg.PlatformDirs)
+	if err != nil {
+		return err
+	}
+	for _, p := range platforms {
+		if p.ROMCount == 0 {
+			continue
+		}
+		fmt.Fprintf(out, "%s\t%s: %s\n", p.Slug, oneLine(p.DisplayName()), mappingState(dirs, p.Slug))
+	}
+	return nil
+}
+
+func mappingState(dirs *bloom.RomDirs, slug string) string {
+	name, mapped := dirs.Mapped(slug)
+	switch {
+	case mapped && name == "":
+		return "not downloaded"
+	case mapped && !dirs.Has(name):
+		return "folder missing"
+	case mapped:
+		return dirs.Tag(slug) + " (mapped)"
+	case dirs.Automatic(slug) != "":
+		return dirs.Tag(slug)
+	}
+	return "no folder"
+}
+
+func listFolders(e env, cfg config.Config, out io.Writer) error {
+	dirs, err := bloom.ScanRomDirs(e.romsPath, cfg.PlatformDirs)
+	if err != nil {
+		return err
+	}
+	for _, name := range dirs.Folders() {
+		fmt.Fprintln(out, name)
+	}
+	return nil
+}
+
+// Values of "grout-cli map" that are not folder names.
+const (
+	mapAutomatic = "auto"
+	mapSkip      = "skip"
+)
+
+// setMapping records where a platform's games go: a Bloom system folder,
+// "auto" for the built-in table, or "skip" to leave the platform off the card.
+func setMapping(e env, cfg config.Config, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: grout-cli map <platform-slug> <folder>|auto|skip")
+	}
+	slug, target := args[0], args[1]
+	if cfg.PlatformDirs == nil {
+		cfg.PlatformDirs = map[string]string{}
+	}
+	switch target {
+	case mapAutomatic:
+		delete(cfg.PlatformDirs, slug)
+	case mapSkip:
+		cfg.PlatformDirs[slug] = ""
+	default:
+		dirs, err := bloom.ScanRomDirs(e.romsPath, nil)
+		if err != nil {
+			return err
+		}
+		// Only Bloom's own system folders: the tag in the name picks the
+		// emulator, so a game anywhere else would never run.
+		if !dirs.Has(target) {
+			return fmt.Errorf("Bloom has no system folder named %q", target)
+		}
+		cfg.PlatformDirs[slug] = target
+	}
+	return config.Save(e.configFile, cfg)
 }
 
 // platformBios finds the platform and its downloadable BIOS files.

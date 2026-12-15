@@ -44,6 +44,19 @@ case "$1" in
         [ -f "$FAKE/download-fails" ] && { echo 0; echo "could not reach the server" >&2; exit 1; }
         printf '0\n42\n99\n100\n'
         ;;
+    mappings)
+        printf 'gba\tGame Boy Advance: GBA\n'
+        if [ -f "$FAKE/n64-mapped" ]; then
+            printf 'n64\tNintendo 64: PSX (mapped)\n'
+        else
+            printf 'n64\tNintendo 64: no folder\n'
+        fi
+        ;;
+    folders) printf 'Game Boy Advance (GBA)\nPlayStation (PSX)\n' ;;
+    map)
+        [ "$2" = n64 ] && [ "$3" = "PlayStation (PSX)" ] && touch "$FAKE/n64-mapped"
+        if [ "$3" = skip ]; then rm -f "$FAKE/n64-mapped"; fi
+        ;;
     bios)
         if [ -f "$FAKE/bios-done" ]; then
             printf '41\t* neocd_f.rom - 128 KB\n42\t* neocd_z.rom - 128 KB\n'
