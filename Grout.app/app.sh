@@ -31,6 +31,9 @@ MAP_SKIP="Don't download"
 # How long to wait for RomM to report an approval after the player presses A.
 # grout-cli polls every 5 seconds, so two polls fit.
 APPROVAL_WAIT="${GROUT_APPROVAL_WAIT:-12}"
+# How long the QR stays up before the app checks for an approval and shows
+# it again, so an approved handheld moves on without a button press.
+QR_SECONDS="${GROUT_QR_SECONDS:-5}"
 
 mkdir -p "$RUN_DIR"
 
@@ -135,6 +138,13 @@ sign_in() {
     esac
 }
 
+# grout-cli prints the username as its second line once signed in. The file
+# says so even when this shell has not yet reaped the finished poller, which
+# kill -0 would still report as alive.
+pairing_running() {
+    [ "$(wc -l <"$OUT" 2>/dev/null)" -lt 2 ] && kill -0 "$PAIR_PID" 2>/dev/null
+}
+
 # Wait, behind a bar, until the pairing poller exits, the file $1 (when
 # given) has something in it, or $2 seconds pass.
 wait_for_pairing() {
@@ -142,7 +152,7 @@ wait_for_pairing() {
     wp_limit="$2"
     (
         wp_ticks=0
-        while kill -0 "$PAIR_PID" 2>/dev/null; do
+        while pairing_running; do
             [ -n "$wp_file" ] && [ -s "$wp_file" ] && break
             [ "$wp_ticks" -ge "$wp_limit" ] && break
             echo $((wp_ticks * 90 / wp_limit))
@@ -157,8 +167,9 @@ wait_for_pairing() {
 # a QR code, and polls in the background while the code is on screen. The
 # player scans it with a phone, approves in RomM, and presses A.
 #
-# Bloom's image verb, used without "for", returns 0 on A and 1 on B; with
-# "for" both buttons and the timeout return 0, so it could not be cancelled.
+# The QR is shown with "for", so it comes down on its own and the loop sees
+# an approval without waiting on a button. With "for", A, B and the timeout
+# all return 0, so a picture that ends early means a button was pressed.
 pair_device() {
     pd_qr="$RUN_DIR/pair.png"
     rm -f "$pd_qr" "$OUT" "$ERR"
@@ -183,19 +194,23 @@ pair_device() {
     fi
 
     pd_code="$(head -n 1 "$OUT" | cut -f1)"
-    while kill -0 "$PAIR_PID" 2>/dev/null; do
-        if ! image "$pd_qr" title "Code $pd_code: scan, then press A"; then
+    while pairing_running; do
+        pd_shown="$(date +%s)"
+        image "$pd_qr" title "Code $pd_code: scan to approve" for "$QR_SECONDS"
+        [ $(($(date +%s) - pd_shown)) -ge $((QR_SECONDS - 1)) ] && continue
+        wait_for_pairing "" "$APPROVAL_WAIT" "Checking approval..."
+        pairing_running || break
+        if ! confirm "RomM has not approved this handheld yet. Keep waiting?" title "Sign In" action "WAIT" cancel "STOP"; then
             stop_pairing
             return 1
         fi
-        wait_for_pairing "" "$APPROVAL_WAIT" "Waiting for approval..."
     done
 
     wait "$PAIR_PID"
     pd_rc=$?
     PAIR_PID=""
     log "pair exited $pd_rc"
-    if [ "$pd_rc" = 0 ]; then
+    if [ "$(wc -l <"$OUT")" -ge 2 ]; then
         notify "Signed in as $(tail -n 1 "$OUT")" for 2
         return 0
     fi

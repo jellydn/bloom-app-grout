@@ -1,11 +1,21 @@
 #!/bin/sh
-# Bloom's image, without "for": 0 on A, 1 on B. The answer APPROVE stands for
-# the player approving on their phone and then pressing A.
+# Bloom's image. With "for N" it returns 0 on A, on B, and after N seconds;
+# without it, 0 on A and 1 on B. Answers for the QR, which uses "for":
+#   APPROVE  the player approves on their phone and waits for the timeout
+#   WAIT     the timeout passes without an approval
+#   A, B     a button press, which ends the picture at once
 echo "IMAGE: $*" >>"$TRANSCRIPT"
 [ -s "$1" ] || echo "IMAGE MISSING: $1" >>"$TRANSCRIPT"
+seconds=""
+prev=""
+for arg in "$@"; do
+    [ "$prev" = for ] && seconds="$arg"
+    prev="$arg"
+done
 resp="$(_next)"
 case "$resp" in
-    APPROVE) touch "$FAKE/approved" ;;
+    APPROVE) touch "$FAKE/approved"; sleep "${seconds:-0}" ;;
+    WAIT) sleep "${seconds:-0}" ;;
     A) ;;
-    *) exit 1 ;;
+    *) [ -n "$seconds" ] || exit 1 ;;
 esac

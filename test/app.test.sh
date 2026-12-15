@@ -20,6 +20,9 @@ export GROUT_CLI="$STUBS/grout-cli"
 # The fake poller answers within a second, so there is no need for the
 # device's longer wait after A.
 export GROUT_APPROVAL_WAIT=1
+# Long enough to tell a button press (at once) from the timeout in whole
+# seconds, short enough to keep the suite quick.
+export GROUT_QR_SECONDS=3
 export PATH="$STUBS:$PATH"
 mkdir -p "$LOGS_PATH"
 cp -R "$SRC" "$APP_DIR"
@@ -60,7 +63,7 @@ run_app "" "romm.local:8080" APPROVE \
     "Browse Platforms" "Game Boy Advance (2)" "[GBA] Golden Sun - 8.0 MB" YES
 check "asks for a server first" 1 "$(saw 'KEYBOARD: RomM server address (like')"
 check "starts pairing with what was typed" 1 "$(saw 'CLI: pair romm.local:8080')"
-check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Code K7QX2M9P: scan, then press A')"
+check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Code K7QX2M9P: scan to approve for 3')"
 check "the QR file exists when shown" 0 "$(saw 'IMAGE MISSING')"
 check "never asks for a typed code" 0 "$(saw 'Pairing code')"
 check "says who signed in" 1 "$(saw 'NOTIFY: Signed in as dung')"
@@ -74,11 +77,17 @@ check "reports the game ready" 1 "$(saw 'NOTIFY: Golden Sun is ready to play')"
 # After the download the page reloads with the cursor on the game, now marked.
 check "keeps the cursor on the downloaded game" 1 "$(saw '| * [GBA] Golden Sun - 8.0 MB')"
 
-# --- A before approving shows the QR again; B cancels ---------------------
-run_app "" "romm.local" A ""
-check "shows the QR again after A without approval" 2 "$(grep -c '^IMAGE:' "$TRANSCRIPT")"
-check "B on the QR cancels without signing in" 0 "$(saw 'NOTIFY: Signed in')"
-check "cancelling does not reach the menu" 0 "$(saw '| Browse Platforms')"
+# --- Approval with no button press moves on by itself ----------------------
+run_app "" "romm.local" WAIT APPROVE
+check "shows the QR again after a timeout" 2 "$(grep -c '^IMAGE:' "$TRANSCRIPT")"
+check "signs in without a button press" 1 "$(saw 'NOTIFY: Signed in as dung')"
+check "does not ask to keep waiting after a timeout" 0 "$(saw 'Keep waiting')"
+
+# --- A button before approval asks; WAIT shows the QR again, STOP cancels ---
+run_app "" "romm.local" A YES B ""
+check "a button before approval asks to keep waiting" 2 "$(grep -c '^CONFIRM: RomM has not approved' "$TRANSCRIPT")"
+check "keeps waiting shows the QR again" 2 "$(grep -c '^IMAGE:' "$TRANSCRIPT")"
+check "stopping does not sign in" 0 "$(saw 'NOTIFY: Signed in')"
 
 # --- A declined pairing says so ----------------------------------------------
 run_app "declined" "romm.local" A
