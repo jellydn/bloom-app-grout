@@ -97,3 +97,7 @@ The tests stub Bloom's verbs, so these items need a check on real hardware:
 - `image`: the A/B exit codes and the `title` word come from reading the code of `bloom.elf`, not from running it.
 - The QR code decodes with `zbarimg`, but no phone has scanned it from a handheld screen yet.
 - Wi-Fi: the app does not check for Wi-Fi itself. A missing connection shows up as "could not reach the server".
+
+## License
+
+[MIT](LICENSE). The RomM API shapes follow [rommapp/grout](https://github.com/rommapp/grout), also MIT. `grout-cli` also compiles in two Go modules under the BSD-3-Clause license: `rsc.io/qr`, and `golang.org/x/crypto/x509roots/fallback`, which embeds Mozilla's list of trusted CA roots.
