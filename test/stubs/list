@@ -1,0 +1,5 @@
+#!/bin/sh
+{ echo "--- list ---"; for a in "$@"; do echo "  | $a"; done; } >>"$TRANSCRIPT"
+resp="$(_next)"
+[ -n "$resp" ] || exit 1
+printf '%s\n' "$resp"

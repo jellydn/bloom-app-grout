@@ -1,0 +1,4 @@
+#!/bin/sh
+last=""
+while read -r line; do last="$line"; done
+echo "PROGRESS: $1 (ended at $last)" >>"$TRANSCRIPT"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Pop the next scripted answer off the queue. An empty queue answers "" (B),
+# so a test that runs out of answers backs all the way out instead of hanging.
+resp="$(head -n 1 "$QUEUE" 2>/dev/null)"
+tail -n +2 "$QUEUE" >"$QUEUE.tmp" 2>/dev/null && mv "$QUEUE.tmp" "$QUEUE"
+printf '%s' "$resp"

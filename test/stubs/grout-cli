@@ -1,0 +1,58 @@
+#!/bin/sh
+# Stands in for the arm64 binary. Its own behaviour is covered by go test;
+# this one records what app.sh asked for and answers from $FAKE.
+echo "CLI: $*" >>"$TRANSCRIPT"
+case "$1" in
+    status)
+        [ -f "$FAKE/signed-in" ] || { echo "not signed in" >&2; exit 3; }
+        printf 'dung\thttp://romm.local\n'
+        ;;
+    pair)
+        [ -f "$FAKE/old-server" ] && { echo "this RomM server is older than 5.0" >&2; exit 4; }
+        echo "qr" >"$3"
+        printf 'K7QX2M9P\thttp://romm.local/pair/device?user_code=K7QX2M9P\n'
+        # Poll until the test approves or declines, like the real one.
+        n=0
+        while [ "$n" -lt 50 ]; do
+            [ -f "$FAKE/approved" ] && { touch "$FAKE/signed-in"; echo dung; exit 0; }
+            [ -f "$FAKE/declined" ] && { echo "the pairing was declined in RomM" >&2; exit 1; }
+            n=$((n + 1))
+            sleep 0.1
+        done
+        echo "the pairing request expired; start again" >&2
+        exit 1
+        ;;
+    login)
+        [ "$3" = "ABCD-1234" ] || { echo "the pairing code is wrong or has expired" >&2; exit 1; }
+        touch "$FAKE/signed-in"
+        echo dung
+        ;;
+    logout) rm -f "$FAKE/signed-in" ;;
+    platforms)
+        [ -f "$FAKE/revoked" ] && { echo "sign in again" >&2; exit 3; }
+        if [ "$2" = "--bios" ]; then
+            printf '14\tNeo Geo CD (2 files)\n'
+        else
+            printf '10\tGame Boy Advance (2)\n12\tPS1 (60)\n'
+        fi
+        ;;
+    roms)
+        echo 120
+        printf '1\t* [GBA] Pokemon Emerald - 16.0 MB\n2\t[GBA] Golden Sun - 8.0 MB\n'
+        ;;
+    download)
+        [ -f "$FAKE/download-fails" ] && { echo 0; echo "could not reach the server" >&2; exit 1; }
+        printf '0\n42\n99\n100\n'
+        ;;
+    bios)
+        if [ -f "$FAKE/bios-done" ]; then
+            printf '41\t* neocd_f.rom - 128 KB\n42\t* neocd_z.rom - 128 KB\n'
+        else
+            printf '41\t* neocd_f.rom - 128 KB\n42\tneocd_z.rom - 128 KB\n'
+        fi
+        ;;
+    bios-download)
+        touch "$FAKE/bios-done"
+        printf '0\n50\n100\n'
+        ;;
+esac

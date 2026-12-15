@@ -1,0 +1,11 @@
+#!/bin/sh
+# Bloom's image, without "for": 0 on A, 1 on B. The answer APPROVE stands for
+# the player approving on their phone and then pressing A.
+echo "IMAGE: $*" >>"$TRANSCRIPT"
+[ -s "$1" ] || echo "IMAGE MISSING: $1" >>"$TRANSCRIPT"
+resp="$(_next)"
+case "$resp" in
+    APPROVE) touch "$FAKE/approved" ;;
+    A) ;;
+    *) exit 1 ;;
+esac

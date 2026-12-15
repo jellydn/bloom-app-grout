@@ -1,0 +1,520 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const stubToken = "rmm_test_token"
+
+// stubRomM answers the endpoints grout-cli uses with the shapes RomM returns,
+// and refuses any authenticated call without the token the pair code yields.
+type stubRomM struct {
+	*httptest.Server
+	romsQueries []string
+	content     map[int][]byte
+	version     string
+	// pollAnswers are the device-token answers in order; "" means approved.
+	pollAnswers []string
+	pairings    []map[string]any
+}
+
+func newStubRomM(t *testing.T) *stubRomM {
+	s := &stubRomM{version: "5.0.0", content: map[int][]byte{
+		1: []byte("pokemon-emerald-rom"),
+		3: zipBytes(t, map[string][]byte{"Game (Disc 1).cue": []byte("cue1"), "Game.m3u": []byte("Game (Disc 1).cue\n")}),
+	}}
+	roms := map[int]map[string]any{
+		1: {"id": 1, "platform_id": 10, "platform_slug": "gba", "name": "Pokemon Emerald", "fs_name": "Pokemon Emerald.gba", "fs_size_bytes": 19,
+			"files": []map[string]any{{"id": 100, "file_name": "Pokemon Emerald.gba", "file_size_bytes": 19}}},
+		2: {"id": 2, "platform_id": 11, "platform_slug": "n64", "name": "Mario 64", "fs_name": "Mario 64.z64", "fs_size_bytes": 8 << 20,
+			"files": []map[string]any{{"id": 200, "file_name": "Mario 64.z64"}}},
+		3: {"id": 3, "platform_id": 12, "platform_slug": "psx", "name": "Game", "fs_name": "Game", "has_multiple_files": true,
+			"files": []map[string]any{{"id": 300, "file_name": "Game (Disc 1).cue"}, {"id": 301, "file_name": "Game.m3u"}}},
+	}
+
+	mux := http.NewServeMux()
+	authed := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+stubToken {
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, `{"detail":"Not authenticated"}`)
+				return
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("GET /api/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"SYSTEM":{"VERSION":%q}}`, s.version)
+	})
+	mux.HandleFunc("POST /api/auth/device/init", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.pairings = append(s.pairings, body)
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"device_code":"dev-secret","user_code":"K7QX2M9P","verification_path":"/pair/device",
+			"verification_path_complete":"/pair/device?user_code=K7QX2M9P","expires_in":600,"interval":5}`)
+	})
+	mux.HandleFunc("POST /api/auth/device/token", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			DeviceCode string `json:"device_code"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		answer := "expired_token"
+		if body.DeviceCode == "dev-secret" && len(s.pollAnswers) > 0 {
+			answer, s.pollAnswers = s.pollAnswers[0], s.pollAnswers[1:]
+		}
+		if answer != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprintf(w, `{"detail":%q}`, answer)
+			return
+		}
+		fmt.Fprintf(w, `{"id":1,"access_token":%q,"device_id":"d1","scopes":["roms.read"]}`, stubToken)
+	})
+	mux.HandleFunc("GET /api/firmware", authed(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("platform_id") {
+		case "14":
+			fmt.Fprint(w, `[
+				{"id":41,"platform_id":14,"file_name":"neocd_f.rom","file_size_bytes":3},
+				{"id":42,"platform_id":14,"file_name":"neocd_z.rom","file_size_bytes":3},
+				{"id":43,"platform_id":14,"file_name":"lost.rom","file_size_bytes":3,"missing_from_fs":true}
+			]`)
+		case "10":
+			fmt.Fprint(w, `[{"id":51,"platform_id":10,"file_name":"../../escape.bin","file_size_bytes":1}]`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	mux.HandleFunc("GET /api/firmware/{id}/content/{name}", authed(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "new"+r.PathValue("id")[1:])
+	}))
+	mux.HandleFunc("POST /api/client-tokens/exchange", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Code string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Code != "ABCD-1234" {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"detail":"Invalid or expired code"}`)
+			return
+		}
+		fmt.Fprintf(w, `{"raw_token":%q,"name":"grout","scopes":["roms.read"]}`, stubToken)
+	})
+	mux.HandleFunc("GET /api/users/me", authed(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"username":"dung"}`)
+	}))
+	mux.HandleFunc("GET /api/platforms", authed(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[
+			{"id":10,"slug":"gba","name":"Game Boy Advance","rom_count":1,"firmware_count":1},
+			{"id":11,"slug":"n64","name":"Nintendo 64","rom_count":1,"firmware_count":2},
+			{"id":12,"slug":"psx","name":"PlayStation","custom_name":"PS1","rom_count":1},
+			{"id":13,"slug":"gb","name":"Game Boy","rom_count":0},
+			{"id":14,"slug":"neo-geo-cd","name":"Neo Geo CD","rom_count":0,"firmware_count":3}
+		]`)
+	}))
+	mux.HandleFunc("GET /api/roms", authed(func(w http.ResponseWriter, r *http.Request) {
+		s.romsQueries = append(s.romsQueries, r.URL.RawQuery)
+		// List items carry no files, like RomM's SimpleRomSchema.
+		items := []map[string]any{}
+		for _, id := range []int{1, 2, 3} {
+			item := map[string]any{}
+			for k, v := range roms[id] {
+				if k != "files" {
+					item[k] = v
+				}
+			}
+			items = append(items, item)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "total": 120, "limit": 50, "offset": 0})
+	}))
+	mux.HandleFunc("GET /api/roms/{id}", authed(func(w http.ResponseWriter, r *http.Request) {
+		var id int
+		fmt.Sscan(r.PathValue("id"), &id)
+		rom, ok := roms[id]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(rom)
+	}))
+	mux.HandleFunc("GET /api/roms/{id}/content/{name}", authed(func(w http.ResponseWriter, r *http.Request) {
+		var id int
+		fmt.Sscan(r.PathValue("id"), &id)
+		w.Header().Set("Content-Length", fmt.Sprint(len(s.content[id])))
+		w.Write(s.content[id])
+	}))
+	s.Server = httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func zipBytes(t *testing.T, files map[string][]byte) []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, data := range files {
+		f, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write(data)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// newCard lays out a card the way Bloom ships it: GBA and PSX folders, no N64.
+func newCard(t *testing.T) (romsPath string) {
+	root := t.TempDir()
+	romsPath = filepath.Join(root, "roms")
+	for _, dir := range []string{"Game Boy Advance (GBA)", "PlayStation (PSX)", "Game Boy (GB)", "Neo Geo CD (NEOGEOCD)"} {
+		if err := os.MkdirAll(filepath.Join(romsPath, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CONFIG_PATH", filepath.Join(root, "config"))
+	t.Setenv("ROMS_PATH", romsPath)
+	t.Setenv("BIOS_PATH", filepath.Join(root, "bios"))
+	t.Setenv("PLATFORM", "brick")
+	t.Setenv("GROUT_CONFIG", "")
+	return romsPath
+}
+
+func cli(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := run(context.Background(), args, &out)
+	return out.String(), err
+}
+
+func signIn(t *testing.T, server *stubRomM) {
+	t.Helper()
+	// A bare host:port and stray spaces, as typed on a handheld, must work.
+	out, err := cli(t, "login", strings.TrimPrefix(server.URL, "http://")+"/", " ABCD-1234 ")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if out != "dung\n" {
+		t.Fatalf("login printed %q, want the username", out)
+	}
+}
+
+func TestCommandsNeedSignInFirst(t *testing.T) {
+	newCard(t)
+	_, err := cli(t, "platforms")
+	if err != errNeedLogin {
+		t.Fatalf("got %v, want errNeedLogin", err)
+	}
+}
+
+func TestLoginRejectsWrongCode(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	_, err := cli(t, "login", server.URL, "WRONG")
+	if err == nil || !strings.Contains(err.Error(), "wrong or has expired") {
+		t.Fatalf("got %v, want a wrong-code error", err)
+	}
+	if _, err := cli(t, "status"); err != errNeedLogin {
+		t.Fatalf("a failed login must not save a sign-in, got %v", err)
+	}
+}
+
+func TestPlatformsListsOnlyWhatBloomCanPlay(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	signIn(t, server)
+
+	out, err := cli(t, "platforms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// N64 has no Bloom folder; Game Boy has a folder but no games.
+	want := "10\tGame Boy Advance (1)\n12\tPS1 (1)\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
+func TestRomsSearchSendsQueryAndLabelsResults(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+	os.WriteFile(filepath.Join(romsPath, "Game Boy Advance (GBA)", "Pokemon Emerald.gba"), []byte("x"), 0o644)
+
+	out, err := cli(t, "roms", "--search", "poke mon", "--offset", "50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := server.romsQueries[len(server.romsQueries)-1]
+	for _, part := range []string{"search_term=poke+mon", "offset=50", "limit=50", "order_by=name"} {
+		if !strings.Contains(query, part) {
+			t.Errorf("query %q is missing %q", query, part)
+		}
+	}
+	if strings.Contains(query, "platform_ids") {
+		t.Errorf("a search across platforms must not filter by platform: %q", query)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	want := []string{
+		"120",
+		"1\t* [GBA] Pokemon Emerald - 1 KB",
+		"2\tMario 64 - 8.0 MB",
+		"3\t[PSX] Game - 0 KB",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestDownloadSingleFileReportsProgressAndLandsInBloomFolder(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+
+	out, err := cli(t, "download", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Fields(out)
+	if lines[0] != "0" || lines[len(lines)-1] != "100" {
+		t.Fatalf("progress must run 0 to 100, got %q", out)
+	}
+	got, err := os.ReadFile(filepath.Join(romsPath, "Game Boy Advance (GBA)", "Pokemon Emerald.gba"))
+	if err != nil || string(got) != "pokemon-emerald-rom" {
+		t.Fatalf("rom not installed: %q, %v", got, err)
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(romsPath, "*", ".grout-*"))
+	if len(leftovers) != 0 {
+		t.Fatalf("temporary files left behind: %v", leftovers)
+	}
+}
+
+func TestDownloadMultiFileUnpacksIntoGameFolder(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+
+	if _, err := cli(t, "download", "3"); err != nil {
+		t.Fatal(err)
+	}
+	m3u, err := os.ReadFile(filepath.Join(romsPath, "PlayStation (PSX)", "Game", "Game.m3u"))
+	if err != nil || string(m3u) != "Game (Disc 1).cue\n" {
+		t.Fatalf("multi-file game not unpacked: %q, %v", m3u, err)
+	}
+}
+
+func TestDownloadRefusesPlatformWithoutBloomFolder(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	signIn(t, server)
+
+	_, err := cli(t, "download", "2")
+	if err == nil || !strings.Contains(err.Error(), "no folder for n64") {
+		t.Fatalf("got %v, want a missing-folder error", err)
+	}
+}
+
+func TestRevokedTokenIsReportedAsUnauthorized(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	signIn(t, server)
+	cfgPath := filepath.Join(os.Getenv("CONFIG_PATH"), "Grout", "config.json")
+	data, _ := os.ReadFile(cfgPath)
+	os.WriteFile(cfgPath, bytes.ReplaceAll(data, []byte(stubToken), []byte("revoked")), 0o644)
+
+	_, err := cli(t, "platforms")
+	if err == nil || !strings.Contains(err.Error(), "sign in again") {
+		t.Fatalf("got %v, want an unauthorized error", err)
+	}
+}
+
+// instantPolls makes pairing polls run without waiting and records the
+// intervals the client asked for.
+func instantPolls(t *testing.T) *[]time.Duration {
+	var waits []time.Duration
+	original := pollWait
+	pollWait = func(_ context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return nil
+	}
+	t.Cleanup(func() { pollWait = original })
+	return &waits
+}
+
+func TestPairShowsQRWaitsForApprovalAndSignsIn(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	waits := instantPolls(t)
+	server.pollAnswers = []string{"authorization_pending", "slow_down", "authorization_pending", ""}
+	qrPath := filepath.Join(t.TempDir(), "qr.png")
+
+	out, err := cli(t, "pair", strings.TrimPrefix(server.URL, "http://"), qrPath)
+	if err != nil {
+		t.Fatalf("pair: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	wantFirst := "K7QX2M9P\t" + server.URL + "/pair/device?user_code=K7QX2M9P"
+	if len(lines) != 2 || lines[0] != wantFirst || lines[1] != "dung" {
+		t.Fatalf("got %q, want the code and link, then the username", out)
+	}
+	// The QR must hold the approval link, and be big enough to scan.
+	img, err := png.Decode(mustOpen(t, qrPath))
+	if err != nil {
+		t.Fatalf("QR is not a PNG: %v", err)
+	}
+	if w := img.Bounds().Dx(); w < 300 || w > 400 {
+		t.Errorf("QR is %d px wide, want about 400", w)
+	}
+	// The modules must be drawn at that scale, not in one corner: the dark
+	// pixels span the picture apart from its quiet zone.
+	darkMinX, darkMaxX := img.Bounds().Dx(), 0
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			if r, _, _, _ := img.At(x, y).RGBA(); r < 0x8000 {
+				darkMinX, darkMaxX = min(darkMinX, x), max(darkMaxX, x)
+			}
+		}
+	}
+	if span := darkMaxX - darkMinX; span < img.Bounds().Dx()*3/4 {
+		t.Errorf("QR modules span %d of %d px", span, img.Bounds().Dx())
+	}
+	// The server's interval is kept until slow_down lengthens every wait after it.
+	wantWaits := []time.Duration{5 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second}
+	if fmt.Sprint(*waits) != fmt.Sprint(wantWaits) {
+		t.Errorf("waited %v, want %v", *waits, wantWaits)
+	}
+	req := server.pairings[0]
+	if req["name"] != "Bloom (brick)" || fmt.Sprint(req["requested_scopes"]) != "[me.read platforms.read roms.read firmware.read]" {
+		t.Errorf("pairing request was %v", req)
+	}
+	if status, err := cli(t, "status"); err != nil || status != "dung\t"+server.URL+"\n" {
+		t.Fatalf("status after pairing: %q, %v", status, err)
+	}
+
+	// Pairing again must present the same device, so RomM updates its entry.
+	server.pollAnswers = []string{""}
+	if _, err := cli(t, "pair", server.URL, qrPath); err != nil {
+		t.Fatal(err)
+	}
+	if server.pairings[0]["client_device_identifier"] != server.pairings[1]["client_device_identifier"] {
+		t.Errorf("device id changed between pairings: %v", server.pairings)
+	}
+}
+
+func TestPairDeclinedSavesNoSignIn(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	instantPolls(t)
+	server.pollAnswers = []string{"authorization_pending", "access_denied"}
+
+	_, err := cli(t, "pair", server.URL, filepath.Join(t.TempDir(), "qr.png"))
+	if err == nil || !strings.Contains(err.Error(), "declined") {
+		t.Fatalf("got %v, want a declined error", err)
+	}
+	if _, err := cli(t, "status"); err != errNeedLogin {
+		t.Fatalf("a declined pairing must not sign in, got %v", err)
+	}
+}
+
+func TestPairOnOldServerAsksForACode(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	server.version = "4.4.1"
+
+	_, err := cli(t, "pair", server.URL, filepath.Join(t.TempDir(), "qr.png"))
+	if err != errNoDevicePairing {
+		t.Fatalf("got %v, want errNoDevicePairing", err)
+	}
+	if len(server.pairings) != 0 {
+		t.Fatal("must not start a pairing the server cannot do")
+	}
+}
+
+func TestBiosPlatformsListOnlyPlayableOnesWithFiles(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	signIn(t, server)
+
+	out, err := cli(t, "platforms", "--bios")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// N64 has files but no Bloom folder; PS1 has a folder but no files.
+	want := "10\tGame Boy Advance (1 files)\n14\tNeo Geo CD (3 files)\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
+func TestBiosDownloadFetchesOnlyMissingFilesIntoBloomSubfolder(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	signIn(t, server)
+	neocd := filepath.Join(os.Getenv("BIOS_PATH"), "neocd")
+	os.MkdirAll(neocd, 0o755)
+	os.WriteFile(filepath.Join(neocd, "neocd_f.rom"), []byte("old"), 0o644)
+
+	out, err := cli(t, "bios", "14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The file RomM lost from its disk is not offered.
+	if want := "41\t* neocd_f.rom - 1 KB\n42\tneocd_z.rom - 1 KB\n"; out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+
+	out, err = cli(t, "bios-download", "14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fields := strings.Fields(out); fields[0] != "0" || fields[len(fields)-1] != "100" {
+		t.Fatalf("progress must run 0 to 100, got %q", out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(neocd, "neocd_z.rom")); string(got) != "new2" {
+		t.Errorf("missing file not fetched: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(neocd, "neocd_f.rom")); string(got) != "old" {
+		t.Errorf("a file already on the card was replaced: %q", got)
+	}
+
+	// Naming one file replaces it even when it is there.
+	if _, err := cli(t, "bios-download", "14", "41"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(neocd, "neocd_f.rom")); string(got) != "new1" {
+		t.Errorf("named file not replaced: %q", got)
+	}
+}
+
+func TestBiosDownloadRefusesPathInFileName(t *testing.T) {
+	server := newStubRomM(t)
+	newCard(t)
+	signIn(t, server)
+
+	_, err := cli(t, "bios-download", "10")
+	if err == nil || !strings.Contains(err.Error(), "unsafe name") {
+		t.Fatalf("got %v, want the unsafe name refused", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(os.Getenv("BIOS_PATH")), "escape.bin")); err == nil {
+		t.Fatal("a BIOS file escaped the bios folder")
+	}
+}
+
+func mustOpen(t *testing.T, path string) *os.File {
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
+}
