@@ -179,7 +179,7 @@ pair_device() {
 
     pd_code="$(head -n 1 "$OUT" | cut -f1)"
     while kill -0 "$PAIR_PID" 2>/dev/null; do
-        if ! image "$pd_qr" title "Scan, approve in RomM, press A (code $pd_code)"; then
+        if ! image "$pd_qr" title "Code $pd_code: scan, then press A"; then
             stop_pairing
             return 1
         fi

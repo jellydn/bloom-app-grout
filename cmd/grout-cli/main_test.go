@@ -372,6 +372,12 @@ func TestPairShowsQRWaitsForApprovalAndSignsIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QR is not a PNG: %v", err)
 	}
+	// Bloom draws a 1-bit grayscale PNG as a blank box; its own icons are
+	// 8-bit RGBA. The IHDR chunk holds bit depth and color type at bytes 24-25.
+	raw, _ := os.ReadFile(qrPath)
+	if len(raw) < 26 || raw[24] != 8 || raw[25] != 6 {
+		t.Errorf("QR is not an 8-bit RGBA PNG like Bloom's icons")
+	}
 	if w := img.Bounds().Dx(); w < 300 || w > 400 {
 		t.Errorf("QR is %d px wide, want about 400", w)
 	}

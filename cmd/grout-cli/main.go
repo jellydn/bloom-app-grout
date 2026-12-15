@@ -25,12 +25,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -288,15 +293,37 @@ func newDeviceID() string {
 
 // writeQR draws the link about 400 pixels wide. Bloom's image verb scales a
 // picture to fit the screen, and a code drawn near that size stays sharp.
+//
+// It draws each module itself as 8-bit RGBA, the format of Bloom's own
+// icons: Bloom shows the 1-bit grayscale PNG from rsc.io/qr as a blank white
+// box, and qr's Image ignores Scale and the quiet zone.
 func writeQR(path, text string) error {
 	code, err := qr.Encode(text, qr.M)
 	if err != nil {
 		return err
 	}
-	code.Scale = max(1, 400/(code.Size+8))
-	// PNG, not Image: in rsc.io/qr v0.2.0, Image ignores Scale and the quiet
-	// zone, which leaves a code too small to scan in a corner of the picture.
-	return os.WriteFile(path, code.PNG(), 0o644)
+	const quietModules = 4
+	scale := max(1, 400/(code.Size+2*quietModules))
+	side := (code.Size + 2*quietModules) * scale
+	img := image.NewNRGBA(image.Rect(0, 0, side, side))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	// Go saves a fully opaque picture as 24-bit RGB. One corner pixel of the
+	// quiet zone, a shade off opaque, keeps the alpha channel Bloom's icons have.
+	img.SetNRGBA(0, 0, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xfe})
+	for y := range code.Size {
+		for x := range code.Size {
+			if code.Black(x, y) {
+				left, top := (x+quietModules)*scale, (y+quietModules)*scale
+				module := image.Rect(left, top, left+scale, top+scale)
+				draw.Draw(img, module, image.Black, image.Point{}, draw.Src)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
 // normalizeServerURL accepts what people type on a handheld keyboard: a bare

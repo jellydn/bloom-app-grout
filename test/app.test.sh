@@ -60,7 +60,7 @@ run_app "" "romm.local:8080" APPROVE \
     "Browse Platforms" "Game Boy Advance (2)" "[GBA] Golden Sun - 8.0 MB" YES
 check "asks for a server first" 1 "$(saw 'KEYBOARD: RomM server address (like')"
 check "starts pairing with what was typed" 1 "$(saw 'CLI: pair romm.local:8080')"
-check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Scan, approve in RomM, press A (code K7QX2M9P)')"
+check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Code K7QX2M9P: scan, then press A')"
 check "the QR file exists when shown" 0 "$(saw 'IMAGE MISSING')"
 check "never asks for a typed code" 0 "$(saw 'Pairing code')"
 check "says who signed in" 1 "$(saw 'NOTIFY: Signed in as dung')"
