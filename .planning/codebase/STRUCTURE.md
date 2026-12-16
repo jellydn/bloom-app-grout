@@ -28,6 +28,8 @@ bloom-app-grout/
 │   ├── install/               # Atomic downloads into Bloom folders
 │   │   ├── install.go
 │   │   └── install_test.go
+│   ├── picture/               # 8-bit RGBA PNG conversion (QR code, cover art)
+│   │   └── picture.go
 │   └── config/                # config.json load/save (atomic)
 │       └── config.go
 ├── test/                      # Off-device shell tests for app.sh
