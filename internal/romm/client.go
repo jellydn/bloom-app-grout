@@ -6,6 +6,7 @@ package romm
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,10 @@ type Rom struct {
 	FsSizeBytes      int64     `json:"fs_size_bytes"`
 	HasMultipleFiles bool      `json:"has_multiple_files"`
 	Files            []RomFile `json:"files"`
+	// The cover paths are on the RomM server, such as
+	// "/assets/romm/resources/roms/4/118/cover/big.png?ts=2026-12-12 12:26:20".
+	PathCoverSmall string `json:"path_cover_small"`
+	PathCoverLarge string `json:"path_cover_large"`
 }
 
 // PlatformKeys are the Keys of the ROM's platform.
@@ -241,6 +246,23 @@ func (c *Client) Rom(ctx context.Context, id int) (Rom, error) {
 func (c *Client) DownloadContent(ctx context.Context, rom Rom, w io.Writer, onProgress func(done, total int64)) error {
 	path := "/api/roms/" + strconv.Itoa(rom.ID) + "/content/" + url.PathEscape(rom.ContentName())
 	return c.download(ctx, path, rom.FsSizeBytes, w, onProgress)
+}
+
+// ErrNoCover means RomM has no cover of its own for the game.
+var ErrNoCover = errors.New("RomM has no cover for this game")
+
+// DownloadCover streams the game's cover from RomM to w. The large cover is
+// asked for because the small one is too blurry once Bloom scales it up. A
+// cover only scraped elsewhere (url_cover) is left out: those hosts want keys.
+func (c *Client) DownloadCover(ctx context.Context, rom Rom, w io.Writer) error {
+	path := cmp.Or(rom.PathCoverLarge, rom.PathCoverSmall)
+	if path == "" {
+		return ErrNoCover
+	}
+	// RomM puts a timestamp with a space in the query; a raw space makes the
+	// request line invalid.
+	path = strings.ReplaceAll(path, " ", "%20")
+	return c.download(ctx, path, 0, w, func(int64, int64) {})
 }
 
 type Firmware struct {

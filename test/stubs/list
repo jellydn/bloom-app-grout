@@ -1,5 +1,19 @@
 #!/bin/sh
+# Bloom's list. An answer "X:<label>" stands for pressing X on that row: list
+# prints the label, then the name given with "x". A row ending in " [x]" is
+# drawn checked and answers without that end.
 { echo "--- list ---"; for a in "$@"; do echo "  | $a"; done; } >>"$TRANSCRIPT"
 resp="$(_next)"
 [ -n "$resp" ] || exit 1
-printf '%s\n' "$resp"
+case "$resp" in
+    X:*)
+        action=""
+        prev=""
+        for arg in "$@"; do
+            [ "$prev" = x ] && action="$arg"
+            prev="$arg"
+        done
+        printf '%s\n%s\n' "${resp#X:}" "$action"
+        ;;
+    *) printf '%s\n' "$resp" ;;
+esac
