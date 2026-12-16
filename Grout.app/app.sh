@@ -28,11 +28,11 @@ NEXT_PAGE="Next page >"
 ALL_MISSING="Download all missing"
 MAP_AUTOMATIC="Automatic"
 MAP_SKIP="Don't download"
-# X on a game marks it. Bloom's list draws a row ending in " [x]" as checked,
-# hands back its label without that end, and with x set prints the action
-# name as a second line when X is pressed.
+# X on a game marks it: with x set, Bloom's list prints the action name as a
+# second line when X is pressed. Bloom draws no checkmark of its own (a row
+# ending in " [x]" only loses that end), so a mark is a prefix on the label.
 MARK_ACTION="SELECT"
-MARKED=" [x]"
+MARKED="[x] "
 DOWNLOAD_MARKED="Download selected"
 MISSING_ART="Download missing box art"
 # How long to wait for RomM to report an approval after the player presses A.
@@ -124,8 +124,7 @@ list_items() {
     li_title="$(fit "$1")"
     li_at="$2"
     shift 2
-    # Labels come back without the mark, so compare against unmarked ones.
-    printf '%s\n' "$@" | sed "s/ \\[x\\]\$//" >"$RUN_DIR/items"
+    printf '%s\n' "$@" >"$RUN_DIR/items"
     [ -n "$li_at" ] && set -- "$@" at "$li_at"
     [ -n "$LIST_X" ] && set -- "$@" x "$LIST_X"
     li_raw="$(list "$@" title "$li_title")" || return 1
@@ -438,7 +437,7 @@ browse_roms() {
         [ "$br_offset" -gt 0 ] && set -- "$@" "$PREV_PAGE"
         while IFS="$TAB" read -r br_id br_label; do
             if grep -q "^$br_id$TAB" "$br_marked"; then
-                set -- "$@" "$br_label$MARKED"
+                set -- "$@" "$MARKED$br_label"
             else
                 set -- "$@" "$br_label"
             fi
@@ -470,15 +469,18 @@ browse_roms() {
                 ;;
         esac
 
+        br_choice="${br_choice#"$MARKED"}"
         br_id="$(id_for "$br_choice" "$RUN_DIR/roms")"
         [ -n "$br_id" ] || continue
         if [ "$br_action" = "$MARK_ACTION" ]; then
-            br_last="$br_choice"
+            # The row's label changes with its mark, so the cursor follows it.
             if grep -q "^$br_id$TAB" "$br_marked"; then
                 grep -v "^$br_id$TAB" "$br_marked" >"$br_marked.tmp"
                 mv "$br_marked.tmp" "$br_marked"
+                br_last="$br_choice"
             else
                 printf '%s\t%s\n' "$br_id" "$br_choice" >>"$br_marked"
+                br_last="$MARKED$br_choice"
             fi
             continue
         fi

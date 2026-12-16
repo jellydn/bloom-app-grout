@@ -322,8 +322,10 @@ func newDeviceID() string {
 	return hex.EncodeToString(b)
 }
 
-// writeQR draws the link about 400 pixels wide. Bloom's image verb scales a
-// picture to fit the screen, and a code drawn near that size stays sharp.
+// writeQR draws the link as a code about 400 pixels wide, in the middle of a
+// transparent 4:3 picture. Bloom's image verb scales a picture to fill the
+// screen and draws its title and button hints on top; the empty bands above
+// and below the code keep those readable.
 // It draws the modules itself: qr's Image ignores Scale and the quiet zone,
 // and its PNG is 1-bit grayscale, which Bloom shows as a blank box.
 func writeQR(path, text string) error {
@@ -334,12 +336,16 @@ func writeQR(path, text string) error {
 	const quietModules = 4
 	scale := max(1, 400/(code.Size+2*quietModules))
 	side := (code.Size + 2*quietModules) * scale
-	img := image.NewNRGBA(image.Rect(0, 0, side, side))
-	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	height := side * 100 / 72
+	width := height * 4 / 3
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	offset := image.Pt((width-side)/2, (height-side)/2)
+	draw.Draw(img, image.Rect(0, 0, side, side).Add(offset), image.White, image.Point{}, draw.Src)
 	for y := range code.Size {
 		for x := range code.Size {
 			if code.Black(x, y) {
-				left, top := (x+quietModules)*scale, (y+quietModules)*scale
+				left := offset.X + (x+quietModules)*scale
+				top := offset.Y + (y+quietModules)*scale
 				module := image.Rect(left, top, left+scale, top+scale)
 				draw.Draw(img, module, image.Black, image.Point{}, draw.Src)
 			}

@@ -143,17 +143,17 @@ check "does not claim success" 0 "$(saw 'NOTIFY: Ready:')"
 # --- X marks games across pages; one run downloads them all ----------------
 run_app "signed-in" "Browse Platforms" "Game Boy Advance (2)" \
     "X:[GBA] Golden Sun - 8.0 MB" "Next page >" "X:* [GBA] Pokemon Emerald - 16.0 MB" \
-    "X:[GBA] Golden Sun - 8.0 MB" "X:[GBA] Golden Sun - 8.0 MB" \
+    "X:[x] [GBA] Golden Sun - 8.0 MB" "X:[GBA] Golden Sun - 8.0 MB" \
     "Download selected (2)" YES
 check "lists games with X to select" 1 "$(saw '  | SELECT')"
-check "draws a marked game checked" 1 "$(saw '  | [GBA] Golden Sun - 8.0 MB [x]')"
-check "keeps the cursor on the marked game" 1 "$(saw '  | at')"
+check "shows a marked game with a prefix" 1 "$(saw '  | [x] [GBA] Golden Sun - 8.0 MB')"
+check "keeps the cursor on the marked row" 1 "$(grep -A1 -xF '  | at' "$TRANSCRIPT" | grep -cxF '  | [x] [GBA] Golden Sun - 8.0 MB' | grep -qv '^0$' && echo 1 || echo 0)"
 check "keeps marks across pages" 1 "$(saw '  | Download selected (2)')"
 check "asks once for all of them" 1 "$(saw 'CONFIRM: Download 2 games?')"
 check "downloads them in one run, in the order marked" 1 "$(saw 'CLI: download 1 2')"
 check "shows one bar for the batch" 1 "$(saw 'PROGRESS: Downloading 2 games (ended at 100)')"
 check "never downloads a single game on X" 0 "$(saw 'CONFIRM: Download Golden Sun?')"
-check "clears the marks after" 0 "$(sed -n '/CLI: download 1 2/,$p' "$TRANSCRIPT" | grep -c ' \[x\]$')"
+check "clears the marks after" 0 "$(sed -n '/CLI: download 1 2/,$p' "$TRANSCRIPT" | grep -c '  | \[x\] ')"
 
 # --- Settings turns box art on and shows the new value ------------------------
 run_app "signed-in" "Settings" "Box art: Off"

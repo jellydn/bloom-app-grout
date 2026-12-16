@@ -456,21 +456,27 @@ func TestPairShowsQRWaitsForApprovalAndSignsIn(t *testing.T) {
 	if len(raw) < 26 || raw[24] != 8 || raw[25] != 6 {
 		t.Errorf("QR is not an 8-bit RGBA PNG like Bloom's icons")
 	}
-	if w := img.Bounds().Dx(); w < 300 || w > 400 {
-		t.Errorf("QR is %d px wide, want about 400", w)
+	// A 4:3 picture fills Bloom's screen; its corners stay see-through, so
+	// the title and button hints Bloom draws there are not covered.
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if d := w*3 - h*4; d < -3 || d > 3 {
+		t.Errorf("QR picture is %dx%d, want 4:3", w, h)
 	}
-	// The modules must be drawn at that scale, not in one corner: the dark
-	// pixels span the picture apart from its quiet zone.
-	darkMinX, darkMaxX := img.Bounds().Dx(), 0
-	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
-		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
-			if r, _, _, _ := img.At(x, y).RGBA(); r < 0x8000 {
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Error("QR picture corner is not transparent")
+	}
+	// The modules must be drawn large, about 400 px and most of the height,
+	// not small in one corner.
+	darkMinX, darkMaxX := w, 0
+	for y := range h {
+		for x := range w {
+			if r, _, _, a := img.At(x, y).RGBA(); a > 0x8000 && r < 0x8000 {
 				darkMinX, darkMaxX = min(darkMinX, x), max(darkMaxX, x)
 			}
 		}
 	}
-	if span := darkMaxX - darkMinX; span < img.Bounds().Dx()*3/4 {
-		t.Errorf("QR modules span %d of %d px", span, img.Bounds().Dx())
+	if span := darkMaxX - darkMinX; span < h/2 || span > h*3/4 {
+		t.Errorf("QR modules span %d px of a %d px tall picture", span, h)
 	}
 	// The server's interval is kept until slow_down lengthens every wait after it.
 	wantWaits := []time.Duration{5 * time.Second, 5 * time.Second, 10 * time.Second, 10 * time.Second}

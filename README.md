@@ -11,6 +11,16 @@ A [RomM](https://romm.app) client for the [Bloom](https://github.com/Bloom-CFW/B
 
 It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own verbs, and a small static Go binary, `grout-cli`, talks to RomM and writes the files. It borrows its RomM API shapes from [rommapp/grout](https://github.com/rommapp/grout) (MIT).
 
+## Screenshots
+
+These screens are drawn by Bloom's own `bloom.elf` (TrimUI Brick, 1024×768, default theme) with the labels Grout sends it. They were captured off the device, so the battery icon shows as empty.
+
+| Main menu | QR pairing | Platforms |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/bloom-main-menu.png" alt="Grout main menu" width="280" /> | <img src="docs/screenshots/bloom-pairing.png" alt="QR pairing screen with the approval code in the title" width="280" /> | <img src="docs/screenshots/bloom-platforms.png" alt="Platform list with Arcade (FBNeo) and Arcade (MAME)" width="280" /> |
+| **Games, two marked with X** | **Downloading** | **Settings** |
+| <img src="docs/screenshots/bloom-multi-select.png" alt="Game list with two games marked [x] and a Download selected row" width="280" /> | <img src="docs/screenshots/bloom-progress.png" alt="Progress bar while downloading two games" width="280" /> | <img src="docs/screenshots/bloom-settings.png" alt="Settings with Box art and Download missing box art" width="280" /> |
+
 <p align="center">
   <img src="docs/screenshots/grout-cli-platforms.png" alt="grout-cli pairing, status, and platform listing against a local RomM 5.5.2 server" width="800" />
 </p>
@@ -20,7 +30,7 @@ It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own
 - 📱 **QR device pairing** — On RomM 5.0 or newer, scan a QR code with your phone and approve the handheld in RomM. A typed pairing code still works on older servers.
 - 🎮 **Browse, search, and download** — List playable platforms, page or search games across platforms, and download with a live progress bar. A `*` marks what is already on the card.
 - 🗂️ **Folder Mapping** — Most platforms find their Bloom folder by tag (for example `gba` goes to `roms/Game Boy Advance (GBA)`). Override any platform to another Bloom system folder, back to **Automatic**, or **Don't download**.
-- ☑️ **Select several games** — Press X to mark games on any page, then download them all in one run behind one progress bar.
+- ☑️ **Select several games** — Press X to mark games on any page (they show `[x]`), then download them all in one run behind one progress bar.
 - 🖼️ **Box art** — Optionally save each game's RomM cover where Bloom's game lists show it, and fetch covers for games already on the card.
 - 💾 **BIOS download** — Fetch one BIOS file or **Download all missing**, into `bios/` and Bloom's subfolders where a system needs them.
 - 🔄 **Save sync** — Send battery saves to RomM and fetch newer ones, for example from Grout on another handheld. RomM decides which way each save goes, and a replaced save is backed up first.
@@ -59,7 +69,7 @@ It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own
 
 The sign-in is saved in `$CONFIG_PATH/Grout/config.json`. A downloaded game shows in Bloom's menus the next time the system's list loads. A `*` before a game or a BIOS file means it is already on the card.
 
-In a game list, press **X** to mark games, on any page. A **Download selected (N)** row then appears at the top and downloads every marked game in one run, behind one progress bar. If one game fails, the others stay on the card.
+In a game list, press **X** to mark games, on any page. A marked game shows `[x]` before its name. A **Download selected (N)** row then appears at the top and downloads every marked game in one run, behind one progress bar. If one game fails, the others stay on the card.
 
 **Settings > Box art** saves each game's cover from RomM when it downloads. The cover goes to `<system folder>/images/<game>.png`, where Bloom's game lists look for art, and is shrunk to at most 500 pixels. **Settings > Download missing box art** gets covers for the RomM games already on the card that have none.
 
