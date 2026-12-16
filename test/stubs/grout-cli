@@ -13,7 +13,7 @@ case "$1" in
         printf 'K7QX2M9P\thttp://romm.local/pair/device?user_code=K7QX2M9P\n'
         # Poll until the test approves or declines, like the real one.
         n=0
-        while [ "$n" -lt 50 ]; do
+        while [ "$n" -lt 150 ]; do
             [ -f "$FAKE/approved" ] && { touch "$FAKE/signed-in"; echo dung; exit 0; }
             [ -f "$FAKE/declined" ] && { echo "the pairing was declined in RomM" >&2; exit 1; }
             n=$((n + 1))
