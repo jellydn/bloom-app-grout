@@ -33,6 +33,9 @@ type stubRomM struct {
 	pollAnswers []string
 	pairings    []map[string]any
 
+	// platforms replaces the default platform list when set.
+	platforms string
+
 	// syncOperations is the JSON list negotiate answers with.
 	syncOperations string
 	negotiations   []map[string]any
@@ -126,6 +129,10 @@ func newStubRomM(t *testing.T) *stubRomM {
 		fmt.Fprint(w, `{"username":"dung"}`)
 	}))
 	mux.HandleFunc("GET /api/platforms", authed(func(w http.ResponseWriter, r *http.Request) {
+		if s.platforms != "" {
+			fmt.Fprint(w, s.platforms)
+			return
+		}
 		fmt.Fprint(w, `[
 			{"id":10,"slug":"gba","name":"Game Boy Advance","rom_count":1,"firmware_count":1},
 			{"id":11,"slug":"n64","name":"Nintendo 64","rom_count":1,"firmware_count":2},
@@ -777,5 +784,44 @@ func TestSyncNeedsAPairedDevice(t *testing.T) {
 	}
 	if len(server.negotiations) != 0 {
 		t.Error("sync must not start without a device")
+	}
+}
+
+// RomM 5.5 gives FBNeo and MAME sets the same slug, "arcade", and the same
+// name; only fs_slug tells them apart. This is a real server's answer.
+func TestPlatformsSharingASlugKeepTheirOwnFoldersAndNames(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	for _, dir := range []string{"Arcade (ARCADE)", "FinalBurn Neo (FBN)"} {
+		if err := os.MkdirAll(filepath.Join(romsPath, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server.platforms = `[
+		{"id":2,"slug":"arcade","fs_slug":"fbneo","name":"Arcade","custom_name":"","rom_count":9,"firmware_count":12},
+		{"id":6,"slug":"arcade","fs_slug":"mame","name":"Arcade","custom_name":"","rom_count":117,"firmware_count":4},
+		{"id":10,"slug":"neogeoaes","fs_slug":"neogeo","name":"Neo Geo AES","rom_count":93}
+	]`
+	signIn(t, server)
+
+	out, err := cli(t, "platforms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "2\tArcade (fbneo) (9)\n6\tArcade (mame) (117)\n"; out != want {
+		t.Errorf("platforms printed %q, want %q", out, want)
+	}
+	out, _ = cli(t, "mappings")
+	if want := "fbneo\tArcade (fbneo): FBN\nmame\tArcade (mame): ARCADE\nneogeo\tNeo Geo AES: no folder\n"; out != want {
+		t.Errorf("mappings printed %q, want %q", out, want)
+	}
+
+	// Mapping one of them leaves the other where it was.
+	if _, err := cli(t, "map", "mame", "skip"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = cli(t, "platforms")
+	if out != "2\tArcade (fbneo) (9)\n" {
+		t.Errorf("after skipping mame, platforms printed %q", out)
 	}
 }

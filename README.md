@@ -45,7 +45,7 @@ test/                 app.sh tests against stubbed Bloom verbs and a fake grout-
 | `grout-cli platforms [--bios]` | `id<TAB>Name (count)` for platforms Bloom has a folder for |
 | `grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]` | total, then `id<TAB>label` |
 | `grout-cli download <id>` | percentages 0 to 100, one per line, piped straight into `progress` |
-| `grout-cli mappings` | `slug<TAB>Name: where its games go` for every platform with games |
+| `grout-cli mappings` | `key<TAB>Name: where its games go` for every platform with games; the key is RomM's `fs_slug`, or `slug` when it has none |
 | `grout-cli folders` | Bloom's system folders, one per line |
 | `grout-cli map <slug> <folder>\|auto\|skip` | sets where a platform's games go |
 | `grout-cli bios <platform-id>` | `id<TAB>label` per BIOS file |

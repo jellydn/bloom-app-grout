@@ -180,7 +180,7 @@ func gamesOnCard(ctx context.Context, client *romm.Client, dirs *bloom.RomDirs) 
 	}
 	games := map[int]cardGame{}
 	for _, platform := range platforms {
-		dir := dirs.For(platform.Slug)
+		dir := dirs.For(platform.Keys()...)
 		if dir == "" || platform.ROMCount == 0 {
 			continue
 		}
