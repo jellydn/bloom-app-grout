@@ -28,6 +28,8 @@ bloom-app-grout/
 │   ├── install/               # Atomic downloads into Bloom folders
 │   │   ├── install.go
 │   │   └── install_test.go
+│   ├── picture/               # 8-bit RGBA PNG conversion (QR code, cover art)
+│   │   └── picture.go
 │   └── config/                # config.json load/save (atomic)
 │       └── config.go
 ├── test/                      # Off-device shell tests for app.sh
@@ -36,7 +38,8 @@ bloom-app-grout/
 │   └── stubs/                 # Fake Bloom verbs + fake grout-cli
 ├── docs/
 │   ├── adr/                   # 0001-0006 architecture decision records
-│   └── research.md            # Bloom/RomM research findings behind the design
+│   ├── research.md            # Bloom/RomM research findings behind the design
+│   └── screenshots/           # Terminal captures of grout-cli against a real RomM
 ├── .planning/codebase/        # This codemap (committed, like other jellydn repos)
 ├── .github/workflows/ci.yml   # CI check + tag-triggered release
 ├── Makefile                   # build/test/lint/check/release/push/clean
