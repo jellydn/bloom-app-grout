@@ -160,16 +160,10 @@ Bloom exports the paths below to apps; `grout-cli` falls back to the defaults sh
 
 ## Known limitations
 
-The tests stub Bloom's verbs, so these items need a check on real hardware:
-
-- `list` output: whether it prints the chosen label or the row number. `app.sh` accepts both.
-- `keyboard`: whether it exits non-zero when the player presses B.
-- `progress`: that it draws a moving bar while it reads percentages from stdin.
-- `image`: the A/B exit codes and the `title` word come from reading the code of `bloom.elf`, not from running it.
-- Multi-select: the X behaviour and the `" [x]"` checkmark come from reading `bloom.elf` (`choice_run`), not from running it.
-- Box art for a multi-file game goes to `images/<folder>.png` in the system folder. Whether Bloom looks there or inside the game's folder is not checked.
-- Save folders: the `<library>` folder name and `core_names.txt` come from reading `bloom.elf`. A save for a game whose core has never run on the card waits until the game is started once.
 - Wi-Fi: the app does not check for Wi-Fi itself. A missing connection shows up as "could not reach the server".
+- Save sync waits for a first play: Bloom names a save folder after the core's own library name, which it records only once the core has run. A server save for a game whose core has never run on the card waits until the game is started once.
+- Save states are not synced, only battery saves.
+- Several Bloom behaviors (list output, `keyboard` on B, `progress`, `image` exit codes, the X checkmark, box art for multi-file games, save folder names) come from reading `bloom.elf`, not from running it, and are still being checked on a device.
 
 ## Contributing
 
