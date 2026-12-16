@@ -11,6 +11,10 @@ A [RomM](https://romm.app) client for the [Bloom](https://github.com/Bloom-CFW/B
 
 It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own verbs, and a small static Go binary, `grout-cli`, talks to RomM and writes the files. It borrows its RomM API shapes from [rommapp/grout](https://github.com/rommapp/grout) (MIT).
 
+<p align="center">
+  <img src="docs/screenshots/grout-cli-platforms.png" alt="grout-cli pairing, status, and platform listing against a local RomM 5.5.2 server" width="800" />
+</p>
+
 ## Features
 
 - 📱 **QR device pairing** — On RomM 5.0 or newer, scan a QR code with your phone and approve the handheld in RomM. A typed pairing code still works on older servers.
@@ -104,6 +108,12 @@ Errors go to stderr as one readable sentence. Exit code 3 means "sign in again",
 `app.sh` runs `pair` as a background job. It shows the QR once the first line appears, and reads the exit code with `wait` when the job ends. The pairing asks for `me.read`, `platforms.read`, `roms.read` and `firmware.read`, plus `assets.read`, `assets.write`, `devices.read` and `devices.write` for save sync. The token response carries RomM's `device_id` for the handheld, which every sync call names.
 
 `sync` lists the games on the card, matches each save in `$SAVES_PATH/<core>/<game>.srm` (or `.sav`) to a game by file name, and posts their md5 hashes to `/api/sync/negotiate` in the `autosave` slot, the slot Grout uses on other handhelds. It then runs the uploads and downloads RomM asks for, confirms each download, and closes the session. A `delete` from RomM is ignored, so a sync never removes a save.
+
+`grout-cli mappings` and `folders` against the same server, with a test card holding seven Bloom folders. Platforms with no folder are hidden from browsing until they are mapped (see **Folder Mapping** above):
+
+<p align="center">
+  <img src="docs/screenshots/grout-cli-mappings.png" alt="grout-cli mappings and folders output" width="520" />
+</p>
 
 Architecture decisions are recorded in [`docs/adr/`](docs/adr/), and the research behind the Bloom and RomM claims above is in [`docs/research.md`](docs/research.md).
 
