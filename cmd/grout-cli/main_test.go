@@ -745,7 +745,7 @@ func TestSyncSendsCardSavesAndWritesServerSavesWhereBloomReadsThem(t *testing.T)
 		t.Errorf("completed %v", server.completions)
 	}
 	text, _ := os.ReadFile(summary)
-	want := "Sent 1, received 1.\nChanged on two devices: 1. Pick which to keep in RomM, then sync again.\n"
+	want := "Sent 1, received 1.\n1 changed on two devices. Pick one in RomM.\n"
 	if string(text) != want {
 		t.Errorf("summary %q, want %q", text, want)
 	}
@@ -808,11 +808,11 @@ func TestPlatformsSharingASlugKeepTheirOwnFoldersAndNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "2\tArcade (fbneo) (9)\n6\tArcade (mame) (117)\n"; out != want {
+	if want := "2\tArcade (FBNeo) (9)\n6\tArcade (MAME) (117)\n"; out != want {
 		t.Errorf("platforms printed %q, want %q", out, want)
 	}
 	out, _ = cli(t, "mappings")
-	if want := "fbneo\tArcade (fbneo): FBN\nmame\tArcade (mame): ARCADE\nneogeo\tNeo Geo AES: no folder\n"; out != want {
+	if want := "fbneo\tArcade (FBNeo): FBN\nmame\tArcade (MAME): ARCADE\nneogeo\tNeo Geo AES: no folder\n"; out != want {
 		t.Errorf("mappings printed %q, want %q", out, want)
 	}
 
@@ -821,7 +821,7 @@ func TestPlatformsSharingASlugKeepTheirOwnFoldersAndNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ = cli(t, "platforms")
-	if out != "2\tArcade (fbneo) (9)\n" {
+	if out != "2\tArcade (FBNeo) (9)\n" {
 		t.Errorf("after skipping mame, platforms printed %q", out)
 	}
 }

@@ -409,17 +409,47 @@ func listMappings(ctx context.Context, client *romm.Client, e env, cfg config.Co
 	return nil
 }
 
+// shortNames replace RomM's names that do not fit a handheld's list row or
+// header, and name the two arcade sets RomM calls just "Arcade". Keyed like
+// folders, fs_slug before slug. A custom name the player set in RomM wins.
+var shortNames = map[string]string{
+	"fbneo":                "Arcade (FBNeo)",
+	"mame":                 "Arcade (MAME)",
+	"nes":                  "NES",
+	"snes":                 "SNES",
+	"sfam":                 "Super Famicom",
+	"genesis":              "Mega Drive",
+	"sega32":               "32X",
+	"segacd":               "Sega CD",
+	"tg16":                 "PC Engine",
+	"turbografx-cd":        "PC Engine CD",
+	"neo-geo-pocket-color": "Neo Geo Pocket Color",
+	"sharp-x68000":         "X68000",
+	"g-and-w":              "Game & Watch",
+}
+
+func platformName(p romm.Platform) string {
+	if p.CustomName == "" {
+		for _, key := range p.Keys() {
+			if name, ok := shortNames[key]; ok {
+				return name
+			}
+		}
+	}
+	return oneLine(p.DisplayName())
+}
+
 // uniqueNames gives each platform a name no other platform in the list
 // has. app.sh finds the chosen row by its label, so two rows both called
 // "Arcade" would always open the first; the platform's key tells them apart.
 func uniqueNames(platforms []romm.Platform) map[int]string {
 	seen := map[string]int{}
 	for _, p := range platforms {
-		seen[oneLine(p.DisplayName())]++
+		seen[platformName(p)]++
 	}
 	names := map[int]string{}
 	for _, p := range platforms {
-		name := oneLine(p.DisplayName())
+		name := platformName(p)
 		if seen[name] > 1 {
 			name += " (" + p.Key() + ")"
 		}

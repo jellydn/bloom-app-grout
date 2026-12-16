@@ -158,10 +158,10 @@ func (r syncReport) summary() string {
 		lines = append(lines, fmt.Sprintf("Sent %d, received %d.", r.uploaded, r.downloaded))
 	}
 	if r.conflicts > 0 {
-		lines = append(lines, fmt.Sprintf("Changed on two devices: %d. Pick which to keep in RomM, then sync again.", r.conflicts))
+		lines = append(lines, fmt.Sprintf("%d changed on two devices. Pick one in RomM.", r.conflicts))
 	}
 	if r.needPlay > 0 {
-		lines = append(lines, fmt.Sprintf("Waiting for a first play: %d. Start the game once, then sync again.", r.needPlay))
+		lines = append(lines, fmt.Sprintf("%d wait for a first play. Start the game once.", r.needPlay))
 	}
 	if r.failed > 0 {
 		lines = append(lines, fmt.Sprintf("Failed: %d. %v", r.failed, r.firstError))

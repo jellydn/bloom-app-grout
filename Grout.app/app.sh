@@ -47,6 +47,20 @@ stop_pairing() {
 }
 trap stop_pairing EXIT INT TERM HUP
 
+# Bloom draws a header on one line, and the clock and Wi-Fi icons cover its
+# right end: on a 640-pixel screen about 30 characters stay clear. Cut longer
+# headers with "...". The cut counts bytes, so a name with accents is cut a
+# little early.
+HEADER_MAX=28
+fit() {
+    fit_max="${2:-$HEADER_MAX}"
+    if [ "${#1}" -le "$fit_max" ]; then
+        printf '%s' "$1"
+    else
+        printf '%s...' "$(printf '%s' "$1" | cut -c "1-$((fit_max - 3))")"
+    fi
+}
+
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >>"$LOG_FILE" 2>/dev/null
 }
@@ -72,7 +86,7 @@ cli() {
             sleep "$TICK"
         done
         echo 100
-    ) | progress "$cli_label"
+    ) | progress "$(fit "$cli_label")"
     wait "$cli_worker"
     cli_rc="$(cat "$RC" 2>/dev/null)"
     log "grout-cli $1 exited ${cli_rc:-?}"
@@ -88,7 +102,7 @@ show_error() {
         return
     fi
     if [ "$1" = "$EXIT_NEED_PAIRING" ]; then
-        confirm "Save sync needs a new sign-in by QR code (RomM 5.0 or newer). Sign in again now?" title "Sign In Again" action "SIGN IN" cancel "BACK" && sign_in
+        confirm "Save sync needs a new QR sign-in. Sign in now?" title "Sign In Again" action "SIGN IN" cancel "BACK" && sign_in
         return
     fi
     se_text="$(head -n 3 "$ERR" 2>/dev/null)"
@@ -100,7 +114,7 @@ show_error() {
 # out. Every item grout-cli sends ends in a size or a count, so no game name
 # can be read as one of list's own words (title, at, size...).
 list_items() {
-    li_title="$1"
+    li_title="$(fit "$1")"
     li_at="$2"
     shift 2
     printf '%s\n' "$@" >"$RUN_DIR/items"
@@ -125,9 +139,9 @@ id_for() {
 
 sign_in() {
     if [ -n "$SERVER" ]; then
-        SERVER="$(keyboard "RomM server address" default "$SERVER")" || return 1
+        SERVER="$(keyboard "RomM server" default "$SERVER")" || return 1
     else
-        SERVER="$(keyboard "RomM server address (like 192.168.1.10:8080)")" || return 1
+        SERVER="$(keyboard "RomM server (ip:port)")" || return 1
     fi
     [ -n "$SERVER" ] || return 1
     pair_device
@@ -160,7 +174,7 @@ wait_for_pairing() {
             sleep 1
         done
         echo 100
-    ) | progress "$3"
+    ) | progress "$(fit "$3")"
 }
 
 # RomM 5.0+ pairing: grout-cli opens the request, draws its approval link as
@@ -175,12 +189,12 @@ pair_device() {
     rm -f "$pd_qr" "$OUT" "$ERR"
     "$GROUT_CLI" pair "$SERVER" "$pd_qr" >"$OUT" 2>"$ERR" &
     PAIR_PID=$!
-    wait_for_pairing "$OUT" 30 "Contacting $SERVER..."
+    wait_for_pairing "$OUT" 30 "Contacting server..."
 
     if [ ! -s "$OUT" ]; then
         if kill -0 "$PAIR_PID" 2>/dev/null; then
             stop_pairing
-            message "The server did not answer. Check the address and that Wi-Fi is on." title "Sign In Failed"
+            message "No answer. Check the address and Wi-Fi." title "Sign In Failed"
             return 1
         fi
         wait "$PAIR_PID"
@@ -200,7 +214,7 @@ pair_device() {
         [ $(($(date +%s) - pd_shown)) -ge $((QR_SECONDS - 1)) ] && continue
         wait_for_pairing "" "$APPROVAL_WAIT" "Checking approval..."
         pairing_running || break
-        if ! confirm "RomM has not approved this handheld yet. Keep waiting?" title "Sign In" action "WAIT" cancel "STOP"; then
+        if ! confirm "Not approved in RomM yet. Keep waiting?" title "Sign In" action "WAIT" cancel "STOP"; then
             stop_pairing
             return 1
         fi
@@ -222,7 +236,7 @@ pair_device() {
 # Servers older than RomM 5.0 cannot pair, so the player types a code made
 # in the web UI instead.
 sign_in_with_code() {
-    si_code="$(keyboard "Pairing code (RomM > Client API Tokens)")" || return 1
+    si_code="$(keyboard "Pairing code from RomM")" || return 1
     [ -n "$si_code" ] || return 1
 
     if cli "Signing in..." login "$SERVER" "$si_code"; then
@@ -240,7 +254,7 @@ run_download() {
     rd_label="$1"
     shift
     rm -f "$RC"
-    { "$GROUT_CLI" "$@" 2>"$ERR"; echo "$?" >"$RC"; } | progress "$rd_label"
+    { "$GROUT_CLI" "$@" 2>"$ERR"; echo "$?" >"$RC"; } | progress "$(fit "$rd_label")"
     rd_rc="$(cat "$RC" 2>/dev/null)"
     log "grout-cli $* exited ${rd_rc:-?}"
     [ "${rd_rc:-1}" = 0 ] && return 0
@@ -254,7 +268,7 @@ download_rom() {
         return 1
     fi
     run_download "Downloading $dr_name" download "$1" || return 1
-    notify "$dr_name is ready to play" for 2
+    notify "Ready: $(fit "$dr_name" 22)" for 2
 }
 
 # The BIOS files of one platform. Bloom keeps them in bios/ (a few systems
@@ -270,7 +284,7 @@ bios_files() {
         fi
         cp "$OUT" "$RUN_DIR/bios"
         if [ ! -s "$RUN_DIR/bios" ]; then
-            message "RomM has no BIOS files it can send for this system." title "$bf_title"
+            message "RomM has no BIOS files for this system." title "$(fit "$bf_title")"
             return
         fi
 
@@ -285,7 +299,7 @@ bios_files() {
 
         if [ "$bf_choice" = "$ALL_MISSING" ]; then
             if run_download "Downloading BIOS files" bios-download "$bf_platform"; then
-                notify "BIOS files are on the card" for 2
+                notify "BIOS files downloaded" for 2
                 # Nothing is missing now, so the reloaded list drops this row.
                 bf_last=""
             fi
@@ -297,7 +311,7 @@ bios_files() {
         bf_name="${bf_name#\* }"
         confirm "Download $bf_name?" title "BIOS" action "DOWNLOAD" cancel "BACK" || continue
         if run_download "Downloading $bf_name" bios-download "$bf_platform" "$bf_id"; then
-            notify "$bf_name is on the card" for 2
+            notify "Saved: $(fit "$bf_name" 22)" for 2
             # The reloaded list marks the file, so the cursor follows it.
             case "$bf_last" in "* "*) ;; *) bf_last="* $bf_last" ;; esac
         fi
@@ -311,7 +325,7 @@ bios_menu() {
     fi
     cp "$OUT" "$RUN_DIR/bios_platforms"
     if [ ! -s "$RUN_DIR/bios_platforms" ]; then
-        message "Your RomM server has no BIOS files for the systems Bloom plays." title "BIOS Files"
+        message "No BIOS files for systems Bloom plays." title "BIOS Files"
         return
     fi
     bm_last=""
@@ -337,7 +351,7 @@ folder_mapping() {
     fi
     cp "$OUT" "$RUN_DIR/mappings"
     if [ ! -s "$RUN_DIR/mappings" ]; then
-        message "Your RomM server has no games yet." title "Folder Mapping"
+        message "RomM has no games yet." title "Folder Mapping"
         return
     fi
     fm_last=""
@@ -387,7 +401,7 @@ browse_roms() {
         br_total="$(head -n 1 "$OUT")"
         tail -n +2 "$OUT" >"$RUN_DIR/roms"
         if [ ! -s "$RUN_DIR/roms" ]; then
-            message "No games found." title "$br_title"
+            message "No games found." title "$(fit "$br_title")"
             return
         fi
 
@@ -400,7 +414,9 @@ browse_roms() {
 
         br_end=$((br_offset + PAGE_SIZE))
         [ "$br_end" -gt "$br_total" ] && br_end="$br_total"
-        br_choice="$(list_items "$br_title ($((br_offset + 1))-$br_end of $br_total)" "$br_last" "$@")" || return
+                # The range takes the end of the header, so only the name is cut.
+        br_range="$((br_offset + 1))-$br_end/$br_total"
+        br_choice="$(list_items "$(fit "$br_title" $((HEADER_MAX - ${#br_range} - 1))) $br_range" "$br_last" "$@")" || return
 
         case "$br_choice" in
             "$PREV_PAGE")
@@ -437,7 +453,7 @@ browse_platforms() {
     fi
     cp "$OUT" "$RUN_DIR/platforms"
     if [ ! -s "$RUN_DIR/platforms" ]; then
-        message "Your RomM server has no games for the systems Bloom plays. Use Folder Mapping to give a system a folder." title "Platforms"
+        message "No games for systems Bloom plays. See Folder Mapping." title "Platforms"
         return
     fi
     bp_last=""
@@ -477,7 +493,7 @@ account() {
     "$GROUT_CLI" status >"$OUT" 2>"$ERR" || { show_error "$?"; return; }
     ac_user="$(cut -f1 "$OUT")"
     SERVER="$(cut -f2 "$OUT")"
-    if confirm "Signed in as $ac_user on $SERVER" title "Account" action "SIGN OUT" cancel "BACK"; then
+    if confirm "Signed in as $ac_user on ${SERVER#*://}" title "Account" action "SIGN OUT" cancel "BACK"; then
         "$GROUT_CLI" logout 2>"$ERR" || { show_error "$?"; return; }
         notify "Signed out" for 2
         sign_in || exit 0
@@ -505,7 +521,7 @@ main_menu() {
 log "app.sh started: app=$APP_DIR config=${CONFIG_PATH:-unset} roms=${ROMS_PATH:-unset}"
 
 if [ ! -x "$GROUT_CLI" ]; then
-    message "Grout is missing bin/arm64/grout-cli. Please copy the whole Grout.app folder again." title "Error"
+    message "grout-cli is missing. Copy the whole Grout.app folder again." title "Error"
     exit 0
 fi
 
