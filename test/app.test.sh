@@ -22,7 +22,7 @@ export GROUT_CLI="$STUBS/grout-cli"
 export GROUT_APPROVAL_WAIT=1
 # Long enough to tell a button press (at once) from the timeout in whole
 # seconds, short enough to keep the suite quick.
-export GROUT_QR_SECONDS=3
+export GROUT_QR_SECONDS=5
 export PATH="$STUBS:$PATH"
 mkdir -p "$LOGS_PATH"
 cp -R "$SRC" "$APP_DIR"
@@ -63,7 +63,7 @@ run_app "" "romm.local:8080" APPROVE \
     "Browse Platforms" "Game Boy Advance (2)" "[GBA] Golden Sun - 8.0 MB" YES
 check "asks for a server first" 1 "$(saw 'KEYBOARD: RomM server (ip:port)')"
 check "starts pairing with what was typed" 1 "$(saw 'CLI: pair romm.local:8080')"
-check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Code K7QX2M9P: scan to approve for 3')"
+check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Code K7QX2M9P: scan to approve for 5')"
 check "the QR file exists when shown" 0 "$(saw 'IMAGE MISSING')"
 check "never asks for a typed code" 0 "$(saw 'Pairing code')"
 check "says who signed in" 1 "$(saw 'NOTIFY: Signed in as dung')"
