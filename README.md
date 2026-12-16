@@ -16,6 +16,8 @@ It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own
 - 📱 **QR device pairing** — On RomM 5.0 or newer, scan a QR code with your phone and approve the handheld in RomM. A typed pairing code still works on older servers.
 - 🎮 **Browse, search, and download** — List playable platforms, page or search games across platforms, and download with a live progress bar. A `*` marks what is already on the card.
 - 🗂️ **Folder Mapping** — Most platforms find their Bloom folder by tag (for example `gba` goes to `roms/Game Boy Advance (GBA)`). Override any platform to another Bloom system folder, back to **Automatic**, or **Don't download**.
+- ☑️ **Select several games** — Press X to mark games on any page, then download them all in one run behind one progress bar.
+- 🖼️ **Box art** — Optionally save each game's RomM cover where Bloom's game lists show it, and fetch covers for games already on the card.
 - 💾 **BIOS download** — Fetch one BIOS file or **Download all missing**, into `bios/` and Bloom's subfolders where a system needs them.
 - 🔄 **Save sync** — Send battery saves to RomM and fetch newer ones, for example from Grout on another handheld. RomM decides which way each save goes, and a replaced save is backed up first.
 - ✅ **Safe writes** — Downloads land in a hidden `.part` file and move into place only when complete, so a half-written game never shows up as a broken menu entry.
@@ -28,6 +30,7 @@ It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own
 | Go 1.26                                                                           | `grout-cli` — RomM client and file writes, built as a static `linux/arm64` binary |
 | [RomM REST API](https://romm.app)                                                 | Heartbeat, device pairing, platforms, roms, firmware, and save sync               |
 | [`rsc.io/qr`](https://pkg.go.dev/rsc.io/qr)                                       | QR code for device pairing approval                                               |
+| [`golang.org/x/image`](https://pkg.go.dev/golang.org/x/image)                     | Reads JPEG/WebP covers and shrinks them for the handheld                          |
 | [`x509roots/fallback`](https://pkg.go.dev/golang.org/x/crypto/x509roots/fallback) | Built-in CA roots for `https` servers, when the device has none                   |
 
 ## Prerequisites
@@ -47,10 +50,16 @@ It is a Bloom Script app: `Grout.app/app.sh` draws every screen with Bloom's own
 1. Run `make release`, or download `Grout.app.zip` from a [release](https://github.com/jellydn/bloom-app-grout/releases).
 2. Copy `Grout.app` to `/mnt/SDCARD/_system/apps/`.
 3. Open Grout from Apps and enter your server address (for example `192.168.1.10:8080`).
-4. On RomM 5.0 or newer, Grout shows a QR code. Scan it with your phone, approve the handheld in RomM, then press A. Press B to cancel. The code under the QR also works at `<server>/pair/device`.
+4. On RomM 5.0 or newer, Grout shows a QR code. Scan it with your phone and approve the handheld in RomM. Grout signs in by itself within a few seconds. If you press A or B before you approve, Grout asks whether to keep waiting. The code in the title also works at `<server>/pair/device`.
 5. On an older RomM, Grout asks for a pairing code instead. To make one, open **Client API Tokens** in RomM's web UI and create a token with `me.read`, `platforms.read`, `roms.read` and `firmware.read`. Save sync needs a QR pairing, so it does not work with a code.
 
-The sign-in is saved in `$CONFIG_PATH/Grout/config.json`. A downloaded game shows in Bloom's menus the next time the system's list loads.
+The sign-in is saved in `$CONFIG_PATH/Grout/config.json`. A downloaded game shows in Bloom's menus the next time the system's list loads. A `*` before a game or a BIOS file means it is already on the card.
+
+In a game list, press **X** to mark games, on any page. A **Download selected (N)** row then appears at the top and downloads every marked game in one run, behind one progress bar. If one game fails, the others stay on the card.
+
+**Settings > Box art** saves each game's cover from RomM when it downloads. The cover goes to `<system folder>/images/<game>.png`, where Bloom's game lists look for art, and is shrunk to at most 500 pixels. **Settings > Download missing box art** gets covers for the RomM games already on the card that have none.
+
+Platform names are kept short so they fit on the screen, for example **SNES** and **Mega Drive**. RomM can give two platforms the same name: FBNeo and MAME sets are both "Arcade", so Grout shows **Arcade (FBNeo)** and **Arcade (MAME)**. A custom name you set in RomM is shown as it is.
 
 **Folder Mapping** shows where each RomM platform's games go. Most platforms find their Bloom folder by its tag, for example `gba` goes to `roms/Game Boy Advance (GBA)`. Pick a platform to send its games to another Bloom system folder, to set it back to **Automatic**, or to choose **Don't download**. A platform with no folder is hidden from browsing until it has one. Only Bloom's own `Name (TAG)` folders are offered, because the tag picks the emulator. Mappings are stored on the card and survive signing in again.
 
@@ -78,9 +87,12 @@ Grout.app/
 cmd/grout-cli/        the CLI app.sh calls; prints tab-separated lines
 internal/romm/        RomM REST client: heartbeat, device pairing, pair-code exchange,
                       platforms, roms, firmware, content, save sync
-internal/bloom/       RomM platform slug -> Bloom "roms/<Name> (<TAG>)" folder, BIOS folder, save folders
-internal/install/     download to a hidden .part file, unzip multi-file games, then move into place
-internal/config/      saved server and token
+internal/bloom/       RomM platform (fs_slug, then slug) -> Bloom "roms/<Name> (<TAG>)" folder,
+                      BIOS folder, save folders
+internal/install/     download to a hidden .part file, unzip multi-file games, then move into place;
+                      covers into <system>/images/
+internal/picture/     8-bit RGBA PNGs (the form Bloom draws) for the QR and covers
+internal/config/      saved server, token, device id, folder mappings, settings
 test/                 app.sh tests against stubbed Bloom verbs and a fake grout-cli
 ```
 
@@ -91,7 +103,9 @@ test/                 app.sh tests against stubbed Bloom verbs and a fake grout-
 | `grout-cli status`                                                        | `user<TAB>url`, or exit code 3 when signed out                                                                            |
 | `grout-cli platforms [--bios]`                                            | `id<TAB>Name (count)` for platforms Bloom has a folder for                                                                |
 | `grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]` | total, then `id<TAB>label`                                                                                                |
-| `grout-cli download <id>`                                                 | percentages 0 to 100, one per line, piped straight into `progress`                                                        |
+| `grout-cli download <id>...`                                              | percentages 0 to 100 for all the games together, one per line, piped straight into `progress`                             |
+| `grout-cli setting box-art [on\|off]`                                     | `on` or `off`; with a value, sets it first                                                                                |
+| `grout-cli box-art [--summary FILE]`                                      | percentages; fetches covers for games on the card that have none, writes what it did to FILE                              |
 | `grout-cli mappings`                                                      | `key<TAB>Name: where its games go` for every platform with games; the key is RomM's `fs_slug`, or `slug` when it has none |
 | `grout-cli folders`                                                       | Bloom's system folders, one per line                                                                                      |
 | `grout-cli map <key> <folder>\|auto\|skip`                                | sets where a platform's games go; the key is the one `mappings` printed                                                   |
@@ -101,7 +115,7 @@ test/                 app.sh tests against stubbed Bloom verbs and a fake grout-
 
 Errors go to stderr as one readable sentence. Exit code 3 means "sign in again", 4 means "this server is older than RomM 5.0, so use `login`", and 5 means "save sync needs a new QR pairing".
 
-`app.sh` runs `pair` as a background job. It shows the QR once the first line appears, and reads the exit code with `wait` when the job ends. The pairing asks for `me.read`, `platforms.read`, `roms.read` and `firmware.read`, plus `assets.read`, `assets.write`, `devices.read` and `devices.write` for save sync. The token response carries RomM's `device_id` for the handheld, which every sync call names.
+`app.sh` runs `pair` as a background job. It shows the QR once the first line appears, for 5 seconds at a time, so it sees an approval without a button press. It treats the username line that `pair` prints as the sign-in, because the job's state and exit code were not reliable on the device. The pairing asks for `me.read`, `platforms.read`, `roms.read` and `firmware.read`, plus `assets.read`, `assets.write`, `devices.read` and `devices.write` for save sync. The token response carries RomM's `device_id` for the handheld, which every sync call names.
 
 `sync` lists the games on the card, matches each save in `$SAVES_PATH/<core>/<game>.srm` (or `.sav`) to a game by file name, and posts their md5 hashes to `/api/sync/negotiate` in the `autosave` slot, the slot Grout uses on other handhelds. It then runs the uploads and downloads RomM asks for, confirms each download, and closes the session. A `delete` from RomM is ignored, so a sync never removes a save.
 
@@ -113,7 +127,7 @@ Bloom exports the paths below to apps; `grout-cli` falls back to the defaults sh
 
 | Variable       | Default              | Purpose                                                              |
 | -------------- | -------------------- | -------------------------------------------------------------------- |
-| `CONFIG_PATH`  | `/mnt/SDCARD/config` | Sign-in and folder mappings live in `$CONFIG_PATH/Grout/config.json` |
+| `CONFIG_PATH`  | `/mnt/SDCARD/config` | Sign-in, mappings, settings in `$CONFIG_PATH/Grout/config.json`      |
 | `ROMS_PATH`    | `/mnt/SDCARD/roms`   | Bloom system folders (`<Name> (<TAG>)`)                              |
 | `BIOS_PATH`    | `/mnt/SDCARD/bios`   | BIOS files, flat or in a system subfolder                            |
 | `SAVES_PATH`   | `/mnt/SDCARD/saves`  | Battery saves under `<core>/<game>.srm`                              |
@@ -142,7 +156,8 @@ The tests stub Bloom's verbs, so these items need a check on real hardware:
 - `keyboard`: whether it exits non-zero when the player presses B.
 - `progress`: that it draws a moving bar while it reads percentages from stdin.
 - `image`: the A/B exit codes and the `title` word come from reading the code of `bloom.elf`, not from running it.
-- The QR code decodes with `zbarimg`, but no phone has scanned it from a handheld screen yet.
+- Multi-select: the X behaviour and the `" [x]"` checkmark come from reading `bloom.elf` (`choice_run`), not from running it.
+- Box art for a multi-file game goes to `images/<folder>.png` in the system folder. Whether Bloom looks there or inside the game's folder is not checked.
 - Save folders: the `<library>` folder name and `core_names.txt` come from reading `bloom.elf`. A save for a game whose core has never run on the card waits until the game is started once.
 - Wi-Fi: the app does not check for Wi-Fi itself. A missing connection shows up as "could not reach the server".
 
@@ -157,7 +172,7 @@ Give a ⭐️ if this project helped you!
 ## License
 
 Copyright © 2026 Dung Huynh Duc.<br />
-This project is [MIT](https://github.com/jellydn/bloom-app-grout/blob/main/LICENSE) licensed. The RomM API shapes follow [rommapp/grout](https://github.com/rommapp/grout), also MIT. `grout-cli` also compiles in two Go modules under the BSD-3-Clause license: `rsc.io/qr`, and `golang.org/x/crypto/x509roots/fallback`, which embeds Mozilla's list of trusted CA roots.
+This project is [MIT](https://github.com/jellydn/bloom-app-grout/blob/main/LICENSE) licensed. The RomM API shapes follow [rommapp/grout](https://github.com/rommapp/grout), also MIT. `grout-cli` also compiles in three Go modules under the BSD-3-Clause license: `rsc.io/qr`; `golang.org/x/image`, which reads and resizes covers; and `golang.org/x/crypto/x509roots/fallback`, which embeds Mozilla's list of trusted CA roots.
 
 ## Author
 
