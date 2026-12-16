@@ -36,7 +36,8 @@ bloom-app-grout/
 │   └── stubs/                 # Fake Bloom verbs + fake grout-cli
 ├── docs/
 │   ├── adr/                   # 0001-0006 architecture decision records
-│   └── research.md            # Bloom/RomM research findings behind the design
+│   ├── research.md            # Bloom/RomM research findings behind the design
+│   └── screenshots/           # Terminal captures of grout-cli against a real RomM
 ├── .planning/codebase/        # This codemap (committed, like other jellydn repos)
 ├── .github/workflows/ci.yml   # CI check + tag-triggered release
 ├── Makefile                   # build/test/lint/check/release/push/clean
