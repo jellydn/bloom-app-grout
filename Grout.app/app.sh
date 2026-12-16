@@ -34,6 +34,7 @@ MAP_SKIP="Don't download"
 MARK_ACTION="SELECT"
 MARKED=" [x]"
 DOWNLOAD_MARKED="Download selected"
+MISSING_ART="Download missing box art"
 # How long to wait for RomM to report an approval after the player presses A.
 # grout-cli polls every 5 seconds, so two polls fit.
 APPROVAL_WAIT="${GROUT_APPROVAL_WAIT:-12}"
@@ -537,15 +538,30 @@ sync_saves() {
     message "$(cat "$ss_summary" 2>/dev/null)" title "Sync Saves"
 }
 
+# Covers for games already on the card, such as ones downloaded before box
+# art was turned on. grout-cli writes what it did to a file, because its
+# output is the progress bar.
+missing_box_art() {
+    mb_summary="$RUN_DIR/art_summary"
+    rm -f "$mb_summary"
+    run_download "Getting box art..." box-art --summary "$mb_summary" || return
+    message "$(cat "$mb_summary" 2>/dev/null)" title "Box Art"
+}
+
 settings_menu() {
     sm_last=""
     while :; do
         sm_art="$("$GROUT_CLI" setting box-art 2>"$ERR")" || { show_error "$?"; return; }
         if [ "$sm_art" = on ]; then sm_label="Box art: On"; else sm_label="Box art: Off"; fi
-        sm_choice="$(list_items "Settings" "$sm_last" "$sm_label")" || return
+        sm_choice="$(list_items "Settings" "$sm_last" "$sm_label" "$MISSING_ART")" || return
         case "$sm_choice" in
             "Box art: On") sm_new=off ;;
             "Box art: Off") sm_new=on ;;
+            "$MISSING_ART")
+                sm_last="$sm_choice"
+                missing_box_art
+                continue
+                ;;
             *) continue ;;
         esac
         "$GROUT_CLI" setting box-art "$sm_new" >/dev/null 2>"$ERR" || { show_error "$?"; continue; }

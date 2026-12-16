@@ -139,11 +139,8 @@ func InstallCover(ctx context.Context, d CoverDownloader, rom romm.Rom, dir stri
 	if err != nil {
 		return err
 	}
-	name := rom.ContentName()
-	if !rom.HasMultipleFiles {
-		name = strings.TrimSuffix(name, filepath.Ext(name))
-	}
-	imagesDir := filepath.Join(dir, "images")
+	target := CoverPath(rom, dir)
+	imagesDir := filepath.Dir(target)
 	if err := os.MkdirAll(imagesDir, 0o755); err != nil {
 		return err
 	}
@@ -156,7 +153,17 @@ func InstallCover(ctx context.Context, d CoverDownloader, rom romm.Rom, dir stri
 	if err != nil {
 		return err
 	}
-	return os.Rename(partial, filepath.Join(imagesDir, name+".png"))
+	return os.Rename(partial, target)
+}
+
+// CoverPath is where InstallCover puts a game's cover. A list-page ROM has no
+// file list, so a single-file game is named by fs_name, its file name.
+func CoverPath(rom romm.Rom, dir string) string {
+	name := rom.FsName
+	if !rom.HasMultipleFiles {
+		name = strings.TrimSuffix(name, filepath.Ext(name))
+	}
+	return filepath.Join(dir, "images", name+".png")
 }
 
 // WriteSynced fills a new file and flushes it to the card before closing it.

@@ -68,6 +68,10 @@ case "$1" in
         [ -n "$3" ] && echo "$3" >"$FAKE/box-art"
         cat "$FAKE/box-art" 2>/dev/null || echo off
         ;;
+    box-art)
+        printf 'Covers saved: 3.\n' >"$3"
+        printf '0\n60\n100\n'
+        ;;
     sync)
         [ -f "$FAKE/needs-pairing" ] && { echo "save sync needs this handheld paired by QR code" >&2; exit 5; }
         printf 'Sent 2, received 1.\n' >"$3"

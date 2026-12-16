@@ -20,6 +20,8 @@
 //	                                           prints percentages; without an id it
 //	                                           fetches every file not on the card
 //	grout-cli setting box-art [on|off]         prints the setting, or sets it
+//	grout-cli box-art [--summary FILE]         fetches covers for games on the card that
+//	                                           have none, prints percentages
 //	grout-cli sync [--summary FILE]            syncs battery saves, prints percentages,
 //	                                           writes what it did to FILE
 //
@@ -183,6 +185,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return syncSaves(ctx, client, e, cfg, rest, out)
 	case "setting":
 		return setting(e, cfg, rest, out)
+	case "box-art":
+		return missingBoxArt(ctx, client, e, cfg, rest, out)
 	}
 	return fmt.Errorf("unknown command %q", command)
 }
@@ -739,6 +743,63 @@ func downloadOne(ctx context.Context, client *romm.Client, dirs *bloom.RomDirs, 
 		// The game is on the card and playable; a missing cover only means
 		// Bloom shows its default art, so it never fails the download.
 		_ = install.InstallCover(ctx, client, rom, dir)
+	}
+	return nil
+}
+
+// missingBoxArt gives every RomM game already on the card the cover it lacks,
+// for games downloaded before box art was turned on or with another tool.
+func missingBoxArt(ctx context.Context, client *romm.Client, e env, cfg config.Config, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("box-art", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	summaryPath := flags.String("summary", "", "")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	dirs, err := bloom.ScanRomDirs(e.romsPath, cfg.PlatformDirs)
+	if err != nil {
+		return err
+	}
+	games, err := gamesOnCard(ctx, client, dirs)
+	if err != nil {
+		return err
+	}
+	var missing []cardGame
+	for _, game := range games {
+		if _, err := os.Stat(install.CoverPath(game.rom, game.dir)); err != nil {
+			missing = append(missing, game)
+		}
+	}
+
+	printPercent := newPercentPrinter(out)
+	saved, noCover := 0, 0
+	var firstErr error
+	for i, game := range missing {
+		err := install.InstallCover(ctx, client, game.rom, game.dir)
+		switch {
+		case err == nil:
+			saved++
+		case errors.Is(err, romm.ErrNoCover):
+			noCover++
+		case firstErr == nil:
+			firstErr = err
+		}
+		printPercent(int64(i+1), int64(len(missing)))
+	}
+	fmt.Fprintln(out, 100)
+
+	summary := fmt.Sprintf("Covers saved: %d.\n", saved)
+	if len(missing) == 0 {
+		summary = "Every game already has box art.\n"
+	}
+	if noCover > 0 {
+		summary += fmt.Sprintf("No cover in RomM: %d.\n", noCover)
+	}
+	if failed := len(missing) - saved - noCover; failed > 0 {
+		summary += fmt.Sprintf("Failed: %d. %v\n", failed, firstErr)
+	}
+	if *summaryPath != "" {
+		return os.WriteFile(*summaryPath, []byte(summary), 0o644)
 	}
 	return nil
 }

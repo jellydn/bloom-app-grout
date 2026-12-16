@@ -917,3 +917,33 @@ func TestBoxArtSettingSavesACoverWhereBloomLooks(t *testing.T) {
 		t.Fatalf("a game without a cover must still download: %v", err)
 	}
 }
+
+func TestMissingBoxArtFetchesCoversOnlyForGamesWithout(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+	writeFile(t, filepath.Join(romsPath, "Game Boy Advance (GBA)", "Pokemon Emerald.gba"), "rom")
+	writeFile(t, filepath.Join(romsPath, "PlayStation (PSX)", "Game", "Game.m3u"), "Game (Disc 1).cue\n")
+	summary := filepath.Join(t.TempDir(), "summary")
+
+	if _, err := cli(t, "box-art", "--summary", summary); err != nil {
+		t.Fatalf("box-art: %v", err)
+	}
+	cover := filepath.Join(romsPath, "Game Boy Advance (GBA)", "images", "Pokemon Emerald.png")
+	if _, err := png.Decode(mustOpen(t, cover)); err != nil {
+		t.Fatalf("cover: %v", err)
+	}
+	// Game (PSX) has no cover in RomM; Mario 64 is not on the card.
+	text, _ := os.ReadFile(summary)
+	if want := "Covers saved: 1.\nNo cover in RomM: 1.\n"; string(text) != want {
+		t.Errorf("summary %q, want %q", text, want)
+	}
+
+	// A second run leaves the cover it already has alone.
+	if _, err := cli(t, "box-art"); err != nil {
+		t.Fatal(err)
+	}
+	if server.coverRequests != 1 {
+		t.Errorf("fetched %d covers, want only the first run's one", server.coverRequests)
+	}
+}

@@ -161,6 +161,12 @@ check "starts with box art off" 1 "$(saw '  | Box art: Off')"
 check "turns box art on" 1 "$(saw 'CLI: setting box-art on')"
 check "shows it on, with the cursor there" 2 "$(grep -c '  | Box art: On' "$TRANSCRIPT")"
 
+# --- Settings fetches box art for games already on the card ----------------
+run_app "signed-in" "Settings" "Download missing box art"
+check "fetches missing box art with a summary" 1 "$(saw 'CLI: box-art --summary')"
+check "shows a bar while covers arrive" 1 "$(saw 'PROGRESS: Getting box art... (ended at 100)')"
+check "says how many covers it saved" 1 "$(saw 'MESSAGE: Covers saved: 3.')"
+
 # --- A long header is cut so the clock and Wi-Fi icons do not cover it ----
 run_app "signed-in" "Search Games" "the legend of zelda a link"
 check "cuts the name and keeps the page range" 1 "$(saw '  | "the legend of z... 1-50/120')"
