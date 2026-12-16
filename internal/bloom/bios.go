@@ -11,7 +11,12 @@ var biosSubdirs = map[string]string{
 	"pico":         "PICO8",
 }
 
-// BiosDir is the folder a platform's BIOS files go in.
-func BiosDir(biosRoot, slug string) string {
-	return filepath.Join(biosRoot, biosSubdirs[slug])
+// BiosDir is the folder a platform's BIOS files go in, by its keys.
+func BiosDir(biosRoot string, keys ...string) string {
+	for _, key := range keys {
+		if sub, ok := biosSubdirs[key]; ok {
+			return filepath.Join(biosRoot, sub)
+		}
+	}
+	return biosRoot
 }

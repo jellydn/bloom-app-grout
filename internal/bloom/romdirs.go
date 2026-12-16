@@ -18,6 +18,10 @@ import (
 // Famicom core), and Bloom keeps regional twins of some systems (GEN and MD),
 // so the first tag with a folder on the card wins.
 //
+// A RomM platform is looked up by its keys, most specific first: its fs_slug,
+// then its slug. RomM can give two platforms one slug, such as both "arcade"
+// platforms of a server with FBNeo and MAME sets; only fs_slug tells them apart.
+//
 // The tags are the folders shipped in the 2026-12-06 Bloom preview images.
 var platformTags = map[string][]string{
 	"acpc":                 {"CPC"},
@@ -120,8 +124,8 @@ func (d *RomDirs) Has(name string) bool {
 // For returns the folder a platform's games go in, or "" when they have no
 // place on the card. Folders are never created here: Bloom ships a folder for
 // every system it can play, so a missing one means a game would not run.
-func (d *RomDirs) For(slug string) string {
-	if name, mapped := d.overrides[slug]; mapped {
+func (d *RomDirs) For(keys ...string) string {
+	if name, mapped := d.Mapped(keys...); mapped {
 		// A mapped folder renamed or deleted since is not silently swapped
 		// for another; the mapping screen shows it as missing.
 		if d.Has(name) {
@@ -129,32 +133,45 @@ func (d *RomDirs) For(slug string) string {
 		}
 		return ""
 	}
-	if name := d.Automatic(slug); name != "" {
+	if name := d.Automatic(keys...); name != "" {
 		return filepath.Join(d.root, name)
 	}
 	return ""
 }
 
-// Automatic is the folder a platform gets without a mapping, or "".
-func (d *RomDirs) Automatic(slug string) string {
-	for _, tag := range platformTags[slug] {
-		if name, ok := d.byTag[tag]; ok {
-			return name
+// Automatic is the folder a platform gets without a mapping, or "". The
+// first key the table knows decides, even when none of its folders exist.
+func (d *RomDirs) Automatic(keys ...string) string {
+	for _, key := range keys {
+		tags, known := platformTags[key]
+		if !known {
+			continue
 		}
+		for _, tag := range tags {
+			if name, ok := d.byTag[tag]; ok {
+				return name
+			}
+		}
+		return ""
 	}
 	return ""
 }
 
 // Mapped returns the player's choice for a platform: a folder name, "" for
-// "don't download", and ok false when the platform uses Automatic.
-func (d *RomDirs) Mapped(slug string) (name string, ok bool) {
-	name, ok = d.overrides[slug]
-	return name, ok
+// "don't download", and ok false when the platform uses Automatic. Mappings
+// saved before fs_slug keys were used are found by slug.
+func (d *RomDirs) Mapped(keys ...string) (name string, ok bool) {
+	for _, key := range keys {
+		if name, ok = d.overrides[key]; ok {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // Tag returns the tag of the folder a platform maps to, for short labels.
-func (d *RomDirs) Tag(slug string) string {
-	dir := d.For(slug)
+func (d *RomDirs) Tag(keys ...string) string {
+	dir := d.For(keys...)
 	if dir == "" {
 		return ""
 	}

@@ -84,20 +84,20 @@ internal/config/      saved server and token
 test/                 app.sh tests against stubbed Bloom verbs and a fake grout-cli
 ```
 
-| Command                                                                   | Output                                                                      |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `grout-cli pair <url> <qr.png>`                                           | writes the QR, prints `code<TAB>link`, polls RomM, then prints the username |
-| `grout-cli login <url> <code>`                                            | the username                                                                |
-| `grout-cli status`                                                        | `user<TAB>url`, or exit code 3 when signed out                              |
-| `grout-cli platforms [--bios]`                                            | `id<TAB>Name (count)` for platforms Bloom has a folder for                  |
-| `grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]` | total, then `id<TAB>label`                                                  |
-| `grout-cli download <id>`                                                 | percentages 0 to 100, one per line, piped straight into `progress`          |
-| `grout-cli mappings`                                                      | `slug<TAB>Name: where its games go` for every platform with games           |
-| `grout-cli folders`                                                       | Bloom's system folders, one per line                                        |
-| `grout-cli map <slug> <folder>\|auto\|skip`                               | sets where a platform's games go                                            |
-| `grout-cli bios <platform-id>`                                            | `id<TAB>label` per BIOS file                                                |
-| `grout-cli bios-download <platform-id> [<bios-id>]`                       | percentages; without an id, every file not on the card                      |
-| `grout-cli sync [--summary FILE]`                                         | percentages; writes what it did, in sentences, to FILE                      |
+| Command                                                                   | Output                                                                                                                    |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `grout-cli pair <url> <qr.png>`                                           | writes the QR, prints `code<TAB>link`, polls RomM, then prints the username                                               |
+| `grout-cli login <url> <code>`                                            | the username                                                                                                              |
+| `grout-cli status`                                                        | `user<TAB>url`, or exit code 3 when signed out                                                                            |
+| `grout-cli platforms [--bios]`                                            | `id<TAB>Name (count)` for platforms Bloom has a folder for                                                                |
+| `grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]` | total, then `id<TAB>label`                                                                                                |
+| `grout-cli download <id>`                                                 | percentages 0 to 100, one per line, piped straight into `progress`                                                        |
+| `grout-cli mappings`                                                      | `key<TAB>Name: where its games go` for every platform with games; the key is RomM's `fs_slug`, or `slug` when it has none |
+| `grout-cli folders`                                                       | Bloom's system folders, one per line                                                                                      |
+| `grout-cli map <key> <folder>\|auto\|skip`                                | sets where a platform's games go; the key is the one `mappings` printed                                                   |
+| `grout-cli bios <platform-id>`                                            | `id<TAB>label` per BIOS file                                                                                              |
+| `grout-cli bios-download <platform-id> [<bios-id>]`                       | percentages; without an id, every file not on the card                                                                    |
+| `grout-cli sync [--summary FILE]`                                         | percentages; writes what it did, in sentences, to FILE                                                                    |
 
 Errors go to stderr as one readable sentence. Exit code 3 means "sign in again", 4 means "this server is older than RomM 5.0, so use `login`", and 5 means "save sync needs a new QR pairing".
 

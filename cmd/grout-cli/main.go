@@ -371,17 +371,18 @@ func listPlatforms(ctx context.Context, client *romm.Client, e env, cfg config.C
 	if err != nil {
 		return err
 	}
+	names := uniqueNames(platforms)
 	// Only platforms Bloom can play: a game downloaded to a folder Bloom does
 	// not have would never show up in its menus, and its BIOS would be unused.
 	for _, p := range platforms {
-		if dirs.For(p.Slug) == "" {
+		if dirs.For(p.Keys()...) == "" {
 			continue
 		}
 		switch {
 		case withBios && p.FirmwareCount > 0:
-			fmt.Fprintf(out, "%d\t%s (%d files)\n", p.ID, oneLine(p.DisplayName()), p.FirmwareCount)
+			fmt.Fprintf(out, "%d\t%s (%d files)\n", p.ID, names[p.ID], p.FirmwareCount)
 		case !withBios && p.ROMCount > 0:
-			fmt.Fprintf(out, "%d\t%s (%d)\n", p.ID, oneLine(p.DisplayName()), p.ROMCount)
+			fmt.Fprintf(out, "%d\t%s (%d)\n", p.ID, names[p.ID], p.ROMCount)
 		}
 	}
 	return nil
@@ -398,26 +399,76 @@ func listMappings(ctx context.Context, client *romm.Client, e env, cfg config.Co
 	if err != nil {
 		return err
 	}
+	names := uniqueNames(platforms)
 	for _, p := range platforms {
 		if p.ROMCount == 0 {
 			continue
 		}
-		fmt.Fprintf(out, "%s\t%s: %s\n", p.Slug, oneLine(p.DisplayName()), mappingState(dirs, p.Slug))
+		fmt.Fprintf(out, "%s\t%s: %s\n", p.Key(), names[p.ID], mappingState(dirs, p.Keys()))
 	}
 	return nil
 }
 
-func mappingState(dirs *bloom.RomDirs, slug string) string {
-	name, mapped := dirs.Mapped(slug)
+// shortNames replace RomM's names that do not fit a handheld's list row or
+// header, and name the two arcade sets RomM calls just "Arcade". Keyed like
+// folders, fs_slug before slug. A custom name the player set in RomM wins.
+var shortNames = map[string]string{
+	"fbneo":                "Arcade (FBNeo)",
+	"mame":                 "Arcade (MAME)",
+	"nes":                  "NES",
+	"snes":                 "SNES",
+	"sfam":                 "Super Famicom",
+	"genesis":              "Mega Drive",
+	"sega32":               "32X",
+	"segacd":               "Sega CD",
+	"tg16":                 "PC Engine",
+	"turbografx-cd":        "PC Engine CD",
+	"neo-geo-pocket-color": "Neo Geo Pocket Color",
+	"sharp-x68000":         "X68000",
+	"g-and-w":              "Game & Watch",
+}
+
+func platformName(p romm.Platform) string {
+	if p.CustomName == "" {
+		for _, key := range p.Keys() {
+			if name, ok := shortNames[key]; ok {
+				return name
+			}
+		}
+	}
+	return oneLine(p.DisplayName())
+}
+
+// uniqueNames gives each platform a name no other platform in the list
+// has. app.sh finds the chosen row by its label, so two rows both called
+// "Arcade" would always open the first; the platform's key tells them apart.
+func uniqueNames(platforms []romm.Platform) map[int]string {
+	seen := map[string]int{}
+	for _, p := range platforms {
+		seen[platformName(p)]++
+	}
+	names := map[int]string{}
+	for _, p := range platforms {
+		name := platformName(p)
+		if seen[name] > 1 {
+			name += " (" + p.Key() + ")"
+		}
+		names[p.ID] = name
+	}
+	return names
+}
+
+func mappingState(dirs *bloom.RomDirs, keys []string) string {
+	name, mapped := dirs.Mapped(keys...)
 	switch {
 	case mapped && name == "":
 		return "not downloaded"
 	case mapped && !dirs.Has(name):
 		return "folder missing"
 	case mapped:
-		return dirs.Tag(slug) + " (mapped)"
-	case dirs.Automatic(slug) != "":
-		return dirs.Tag(slug)
+		return dirs.Tag(keys...) + " (mapped)"
+	case dirs.Automatic(keys...) != "":
+		return dirs.Tag(keys...)
 	}
 	return "no folder"
 }
@@ -443,7 +494,7 @@ const (
 // "auto" for the built-in table, or "skip" to leave the platform off the card.
 func setMapping(e env, cfg config.Config, args []string) error {
 	if len(args) != 2 {
-		return errors.New("usage: grout-cli map <platform-slug> <folder>|auto|skip")
+		return errors.New("usage: grout-cli map <platform-key> <folder>|auto|skip")
 	}
 	slug, target := args[0], args[1]
 	if cfg.PlatformDirs == nil {
@@ -479,13 +530,13 @@ func platformBios(ctx context.Context, client *romm.Client, e env, arg string) (
 	if err != nil {
 		return "", nil, err
 	}
-	slug := ""
+	var keys []string
 	for _, p := range platforms {
 		if p.ID == id {
-			slug = p.Slug
+			keys = p.Keys()
 		}
 	}
-	if slug == "" {
+	if keys == nil {
 		return "", nil, errors.New("the server has no such platform")
 	}
 	all, err := client.Firmware(ctx, id)
@@ -499,7 +550,7 @@ func platformBios(ctx context.Context, client *romm.Client, e env, arg string) (
 			files = append(files, fw)
 		}
 	}
-	return bloom.BiosDir(e.biosPath, slug), files, nil
+	return bloom.BiosDir(e.biosPath, keys...), files, nil
 }
 
 func onCard(fw romm.Firmware, dir string) bool {
@@ -616,11 +667,11 @@ func listRoms(ctx context.Context, client *romm.Client, e env, cfg config.Config
 		}
 		// A search spans platforms, so say which one each result is for.
 		if *platformID == 0 {
-			if tag := dirs.Tag(rom.PlatformSlug); tag != "" {
+			if tag := dirs.Tag(rom.PlatformKeys()...); tag != "" {
 				label = "[" + tag + "] " + label
 			}
 		}
-		if install.Installed(rom, dirs.For(rom.PlatformSlug)) {
+		if install.Installed(rom, dirs.For(rom.PlatformKeys()...)) {
 			label = "* " + label
 		}
 		// ASCII only: the separator must survive any font a Bloom theme ships,
@@ -648,7 +699,7 @@ func download(ctx context.Context, client *romm.Client, e env, cfg config.Config
 	if err != nil {
 		return err
 	}
-	dir := dirs.For(rom.PlatformSlug)
+	dir := dirs.For(rom.PlatformKeys()...)
 	if dir == "" {
 		return fmt.Errorf("Bloom has no folder for %s games", rom.PlatformSlug)
 	}

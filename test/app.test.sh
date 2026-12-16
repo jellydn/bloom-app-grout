@@ -61,19 +61,19 @@ run_app() {
 # --- First run: pair by QR, browse a platform, download a game ------------
 run_app "" "romm.local:8080" APPROVE \
     "Browse Platforms" "Game Boy Advance (2)" "[GBA] Golden Sun - 8.0 MB" YES
-check "asks for a server first" 1 "$(saw 'KEYBOARD: RomM server address (like')"
+check "asks for a server first" 1 "$(saw 'KEYBOARD: RomM server (ip:port)')"
 check "starts pairing with what was typed" 1 "$(saw 'CLI: pair romm.local:8080')"
 check "shows the QR grout-cli drew, with the code" 1 "$(saw 'title Code K7QX2M9P: scan to approve for 3')"
 check "the QR file exists when shown" 0 "$(saw 'IMAGE MISSING')"
 check "never asks for a typed code" 0 "$(saw 'Pairing code')"
 check "says who signed in" 1 "$(saw 'NOTIFY: Signed in as dung')"
 check "opens the chosen platform by id" 1 "$(saw 'CLI: roms --platform 10 --offset 0 --limit 50')"
-check "shows the page range in the title" 1 "$(saw 'Game Boy Advance (1-50 of 120)')"
+check "shows the page range in the title" 1 "$(saw 'Game Boy Advance 1-50/120')"
 check "offers the next page" 1 "$(saw '| Next page >')"
 check "asks before downloading, by name" 1 "$(saw 'CONFIRM: Download Golden Sun?')"
 check "downloads the chosen id" 1 "$(saw 'CLI: download 2')"
 check "feeds download percentages to progress" 1 "$(saw 'PROGRESS: Downloading Golden Sun (ended at 100)')"
-check "reports the game ready" 1 "$(saw 'NOTIFY: Golden Sun is ready to play')"
+check "reports the game ready" 1 "$(saw 'NOTIFY: Ready: Golden Sun')"
 # After the download the page reloads with the cursor on the game, now marked.
 check "keeps the cursor on the downloaded game" 1 "$(saw '| * [GBA] Golden Sun - 8.0 MB')"
 
@@ -85,7 +85,7 @@ check "does not ask to keep waiting after a timeout" 0 "$(saw 'Keep waiting')"
 
 # --- A button before approval asks; WAIT shows the QR again, STOP cancels ---
 run_app "" "romm.local" A YES B ""
-check "a button before approval asks to keep waiting" 2 "$(grep -c '^CONFIRM: RomM has not approved' "$TRANSCRIPT")"
+check "a button before approval asks to keep waiting" 2 "$(grep -c '^CONFIRM: Not approved in RomM yet' "$TRANSCRIPT")"
 check "keeps waiting shows the QR again" 2 "$(grep -c '^IMAGE:' "$TRANSCRIPT")"
 check "stopping does not sign in" 0 "$(saw 'NOTIFY: Signed in')"
 
@@ -112,7 +112,7 @@ check "lists platforms that have BIOS files" 1 "$(saw 'CLI: platforms --bios')"
 check "lists the platform's files" 1 "$(saw 'CLI: bios 14')"
 check "offers to fetch what is missing" 1 "$(saw '| Download all missing')"
 check "fetches every missing file" 1 "$(saw 'CLI: bios-download 14')"
-check "reports the files ready" 1 "$(saw 'NOTIFY: BIOS files are on the card')"
+check "reports the files ready" 1 "$(saw 'NOTIFY: BIOS files downloaded')"
 # Once nothing is missing, the list drops the bulk action.
 check "drops the bulk action when all are on the card" 1 "$(grep -c '| Download all missing' "$TRANSCRIPT")"
 
@@ -138,12 +138,16 @@ run_app "signed-in download-fails" "Search Games" "x" "* [GBA] Pokemon Emerald -
 check "skips sign-in when already signed in" 0 "$(saw 'CLI: pair')"
 check "strips the marks from the name" 1 "$(saw 'CONFIRM: Download Pokemon Emerald?')"
 check "shows the download error" 1 "$(saw 'MESSAGE: could not reach the server')"
-check "does not claim success" 0 "$(saw 'is ready to play')"
+check "does not claim success" 0 "$(saw 'NOTIFY: Ready:')"
+
+# --- A long header is cut so the clock and Wi-Fi icons do not cover it ----
+run_app "signed-in" "Search Games" "the legend of zelda a link"
+check "cuts the name and keeps the page range" 1 "$(saw '  | "the legend of z... 1-50/120')"
 
 # --- A revoked sign-in leads back to signing in ------------------------------
 run_app "signed-in revoked" "Browse Platforms"
 check "says the sign-in is no longer valid" 1 "$(saw 'MESSAGE: Your RomM sign-in is no longer valid')"
-check "offers the saved server again" 1 "$(saw 'KEYBOARD: RomM server address default http://romm.local')"
+check "offers the saved server again" 1 "$(saw 'KEYBOARD: RomM server default http://romm.local')"
 
 # --- Sync Saves shows what moved; an old sign-in leads to pairing again -----
 run_app "signed-in" "Sync Saves"
@@ -152,7 +156,7 @@ check "shows the progress of the sync" 1 "$(saw 'PROGRESS: Syncing saves... (end
 check "shows what the sync did" 1 "$(saw 'MESSAGE: Sent 2, received 1.')"
 
 run_app "signed-in needs-pairing" "Sync Saves" YES
-check "asks to sign in again for sync" 1 "$(saw 'CONFIRM: Save sync needs a new sign-in by QR code')"
-check "goes on to sign in again" 1 "$(saw 'KEYBOARD: RomM server address default http://romm.local')"
+check "asks to sign in again for sync" 1 "$(saw 'CONFIRM: Save sync needs a new QR sign-in')"
+check "goes on to sign in again" 1 "$(saw 'KEYBOARD: RomM server default http://romm.local')"
 
 exit "$fail"

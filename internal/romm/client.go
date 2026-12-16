@@ -54,6 +54,25 @@ type Platform struct {
 	FirmwareCount int    `json:"firmware_count"`
 }
 
+// Keys name the platform for folder lookups, most specific first. RomM can
+// give two platforms one slug (FBNeo and MAME are both "arcade"), but each
+// has its own fs_slug, the folder RomM keeps its games in.
+func (p Platform) Keys() []string {
+	return platformKeys(p.FSSlug, p.Slug)
+}
+
+// Key is the one name that tells this platform apart from every other.
+func (p Platform) Key() string {
+	return p.Keys()[0]
+}
+
+func platformKeys(fsSlug, slug string) []string {
+	if fsSlug == "" || fsSlug == slug {
+		return []string{slug}
+	}
+	return []string{fsSlug, slug}
+}
+
 func (p Platform) DisplayName() string {
 	if p.CustomName != "" {
 		return p.CustomName
@@ -72,6 +91,11 @@ type Rom struct {
 	FsSizeBytes      int64     `json:"fs_size_bytes"`
 	HasMultipleFiles bool      `json:"has_multiple_files"`
 	Files            []RomFile `json:"files"`
+}
+
+// PlatformKeys are the Keys of the ROM's platform.
+func (r Rom) PlatformKeys() []string {
+	return platformKeys(r.PlatformFSSlug, r.PlatformSlug)
 }
 
 // ContentName is the name RomM serves the content under: the file itself for
