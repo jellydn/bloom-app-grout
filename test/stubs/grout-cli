@@ -64,6 +64,10 @@ case "$1" in
             printf '41\t* neocd_f.rom - 128 KB\n42\tneocd_z.rom - 128 KB\n'
         fi
         ;;
+    setting)
+        [ -n "$3" ] && echo "$3" >"$FAKE/box-art"
+        cat "$FAKE/box-art" 2>/dev/null || echo off
+        ;;
     sync)
         [ -f "$FAKE/needs-pairing" ] && { echo "save sync needs this handheld paired by QR code" >&2; exit 5; }
         printf 'Sent 2, received 1.\n' >"$3"

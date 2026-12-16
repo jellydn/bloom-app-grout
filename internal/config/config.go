@@ -21,6 +21,8 @@ type Config struct {
 	// PlatformDirs maps a RomM platform slug to a folder name under the roms
 	// path, for systems the built-in table does not cover.
 	PlatformDirs map[string]string `json:"platform_dirs,omitempty"`
+	// BoxArt saves each downloaded game's cover where Bloom's lists show it.
+	BoxArt bool `json:"box_art,omitempty"`
 }
 
 func (c Config) SignedIn() bool {

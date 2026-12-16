@@ -7,6 +7,7 @@ package install
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jellydn/bloom-app-grout/internal/picture"
 	"github.com/jellydn/bloom-app-grout/internal/romm"
 )
 
@@ -112,6 +114,49 @@ func InstallFirmware(ctx context.Context, d FirmwareDownloader, fw romm.Firmware
 		return "", err
 	}
 	return target, os.Rename(partial, target)
+}
+
+// CoverDownloader is the part of the RomM client a cover needs.
+type CoverDownloader interface {
+	DownloadCover(ctx context.Context, rom romm.Rom, w io.Writer) error
+}
+
+// coverSide is the longest side of a saved cover. Bloom draws box art in
+// half of a 640 to 1024 pixel wide screen.
+const coverSide = 500
+
+// InstallCover saves a game's cover where Bloom's game list looks for box
+// art: <system folder>/images/<game>.png. Bloom tries images/<style>/ first,
+// for the art style a theme picks, then falls back to images/, so one file
+// shows in every style. <game> is the name Bloom lists: the ROM file name
+// without its extension, or a multi-file game's folder.
+func InstallCover(ctx context.Context, d CoverDownloader, rom romm.Rom, dir string) error {
+	var raw bytes.Buffer
+	if err := d.DownloadCover(ctx, rom, &raw); err != nil {
+		return err
+	}
+	data, err := picture.Cover(raw.Bytes(), coverSide)
+	if err != nil {
+		return err
+	}
+	name := rom.ContentName()
+	if !rom.HasMultipleFiles {
+		name = strings.TrimSuffix(name, filepath.Ext(name))
+	}
+	imagesDir := filepath.Join(dir, "images")
+	if err := os.MkdirAll(imagesDir, 0o755); err != nil {
+		return err
+	}
+	partial := filepath.Join(imagesDir, ".grout-"+strconv.Itoa(rom.ID)+".part")
+	defer os.Remove(partial)
+	err = WriteSynced(partial, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return os.Rename(partial, filepath.Join(imagesDir, name+".png"))
 }
 
 // WriteSynced fills a new file and flushes it to the card before closing it.

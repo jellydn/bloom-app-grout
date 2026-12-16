@@ -10,7 +10,8 @@
 //	grout-cli platforms [--bios]               prints "<id>\t<label>" per platform
 //	grout-cli roms [--platform ID] [--search TEXT] [--offset N] [--limit N]
 //	                                           prints the total, then "<id>\t<label>"
-//	grout-cli download <rom-id>                prints percentages, one per line
+//	grout-cli download <rom-id>...             prints percentages, one per line, for
+//	                                           all the games together
 //	grout-cli mappings                         prints "<slug>\t<Name>: <where games go>"
 //	grout-cli folders                          prints Bloom's system folders, one per line
 //	grout-cli map <slug> <folder>|auto|skip    sets where a platform's games go
@@ -18,6 +19,7 @@
 //	grout-cli bios-download <platform-id> [<bios-id>]
 //	                                           prints percentages; without an id it
 //	                                           fetches every file not on the card
+//	grout-cli setting box-art [on|off]         prints the setting, or sets it
 //	grout-cli sync [--summary FILE]            syncs battery saves, prints percentages,
 //	                                           writes what it did to FILE
 //
@@ -28,7 +30,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -36,9 +37,7 @@ import (
 	"flag"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
-	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,6 +50,7 @@ import (
 	"github.com/jellydn/bloom-app-grout/internal/bloom"
 	"github.com/jellydn/bloom-app-grout/internal/config"
 	"github.com/jellydn/bloom-app-grout/internal/install"
+	"github.com/jellydn/bloom-app-grout/internal/picture"
 	"github.com/jellydn/bloom-app-grout/internal/romm"
 
 	// Bloom's root filesystem cannot be trusted to carry a CA bundle, so an
@@ -181,6 +181,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return downloadBios(ctx, client, e, cfg, rest, out)
 	case "sync":
 		return syncSaves(ctx, client, e, cfg, rest, out)
+	case "setting":
+		return setting(e, cfg, rest, out)
 	}
 	return fmt.Errorf("unknown command %q", command)
 }
@@ -318,10 +320,8 @@ func newDeviceID() string {
 
 // writeQR draws the link about 400 pixels wide. Bloom's image verb scales a
 // picture to fit the screen, and a code drawn near that size stays sharp.
-//
-// It draws each module itself as 8-bit RGBA, the format of Bloom's own
-// icons: Bloom shows the 1-bit grayscale PNG from rsc.io/qr as a blank white
-// box, and qr's Image ignores Scale and the quiet zone.
+// It draws the modules itself: qr's Image ignores Scale and the quiet zone,
+// and its PNG is 1-bit grayscale, which Bloom shows as a blank box.
 func writeQR(path, text string) error {
 	code, err := qr.Encode(text, qr.M)
 	if err != nil {
@@ -332,9 +332,6 @@ func writeQR(path, text string) error {
 	side := (code.Size + 2*quietModules) * scale
 	img := image.NewNRGBA(image.Rect(0, 0, side, side))
 	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
-	// Go saves a fully opaque picture as 24-bit RGB. One corner pixel of the
-	// quiet zone, a shade off opaque, keeps the alpha channel Bloom's icons have.
-	img.SetNRGBA(0, 0, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xfe})
 	for y := range code.Size {
 		for x := range code.Size {
 			if code.Black(x, y) {
@@ -344,11 +341,11 @@ func writeQR(path, text string) error {
 			}
 		}
 	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
+	data, err := picture.EncodePNG(img)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return os.WriteFile(path, data, 0o644)
 }
 
 // normalizeServerURL accepts what people type on a handheld keyboard: a bare
@@ -682,20 +679,52 @@ func listRoms(ctx context.Context, client *romm.Client, e env, cfg config.Config
 }
 
 func download(ctx context.Context, client *romm.Client, e env, cfg config.Config, args []string, out io.Writer) error {
-	if len(args) != 1 {
-		return errors.New("usage: grout-cli download <rom-id>")
+	if len(args) == 0 {
+		return errors.New("usage: grout-cli download <rom-id>...")
 	}
-	id, err := strconv.Atoi(args[0])
-	if err != nil {
-		return fmt.Errorf("not a ROM id: %q", args[0])
+	ids := make([]int, len(args))
+	for i, arg := range args {
+		id, err := strconv.Atoi(arg)
+		if err != nil {
+			return fmt.Errorf("not a ROM id: %q", arg)
+		}
+		ids[i] = id
 	}
-	// The list endpoint leaves out the file list, which decides between a
-	// single file and a zipped multi-file game, so fetch the full record.
-	rom, err := client.Rom(ctx, id)
+	dirs, err := bloom.ScanRomDirs(e.romsPath, cfg.PlatformDirs)
 	if err != nil {
 		return err
 	}
-	dirs, err := bloom.ScanRomDirs(e.romsPath, cfg.PlatformDirs)
+
+	// One bar for the whole batch: each game takes an equal share of it.
+	printPercent := newPercentPrinter(out)
+	var failed []error
+	for i, id := range ids {
+		share := func(done, total int64) {
+			if total > 0 {
+				printPercent(int64(i)*total+done, int64(len(ids))*total)
+			}
+		}
+		if err := downloadOne(ctx, client, dirs, cfg.BoxArt, id, share); err != nil {
+			failed = append(failed, err)
+		}
+		printPercent(int64(i+1), int64(len(ids)))
+	}
+	switch {
+	case len(failed) == 0:
+		fmt.Fprintln(out, 100)
+		return nil
+	case len(ids) == 1:
+		return failed[0]
+	}
+	// The games that worked stay on the card; the player needs to know how
+	// many did not, and why at least one of them failed.
+	return fmt.Errorf("%d of %d games failed: %w", len(failed), len(ids), failed[0])
+}
+
+func downloadOne(ctx context.Context, client *romm.Client, dirs *bloom.RomDirs, boxArt bool, id int, onProgress func(done, total int64)) error {
+	// The list endpoint leaves out the file list, which decides between a
+	// single file and a zipped multi-file game, so fetch the full record.
+	rom, err := client.Rom(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -703,12 +732,40 @@ func download(ctx context.Context, client *romm.Client, e env, cfg config.Config
 	if dir == "" {
 		return fmt.Errorf("Bloom has no folder for %s games", rom.PlatformSlug)
 	}
-
-	_, err = install.Install(ctx, client, rom, dir, newPercentPrinter(out))
-	if err != nil {
-		return err
+	if _, err := install.Install(ctx, client, rom, dir, onProgress); err != nil {
+		return fmt.Errorf("%s: %w", rom.Name, err)
 	}
-	fmt.Fprintln(out, 100)
+	if boxArt {
+		// The game is on the card and playable; a missing cover only means
+		// Bloom shows its default art, so it never fails the download.
+		_ = install.InstallCover(ctx, client, rom, dir)
+	}
+	return nil
+}
+
+// setting reads or changes one of the player's settings.
+func setting(e env, cfg config.Config, args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "box-art" || len(args) > 2 {
+		return errors.New("usage: grout-cli setting box-art [on|off]")
+	}
+	if len(args) == 2 {
+		switch args[1] {
+		case "on":
+			cfg.BoxArt = true
+		case "off":
+			cfg.BoxArt = false
+		default:
+			return errors.New("usage: grout-cli setting box-art [on|off]")
+		}
+		if err := config.Save(e.configFile, cfg); err != nil {
+			return err
+		}
+	}
+	if cfg.BoxArt {
+		fmt.Fprintln(out, "on")
+	} else {
+		fmt.Fprintln(out, "off")
+	}
 	return nil
 }
 

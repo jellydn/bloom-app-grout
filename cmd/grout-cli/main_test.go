@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
@@ -33,6 +35,8 @@ type stubRomM struct {
 	pollAnswers []string
 	pairings    []map[string]any
 
+	coverRequests int
+
 	// platforms replaces the default platform list when set.
 	platforms string
 
@@ -53,7 +57,9 @@ func newStubRomM(t *testing.T) *stubRomM {
 	}}
 	roms := map[int]map[string]any{
 		1: {"id": 1, "platform_id": 10, "platform_slug": "gba", "name": "Pokemon Emerald", "fs_name": "Pokemon Emerald.gba", "fs_size_bytes": 19,
-			"files": []map[string]any{{"id": 100, "file_name": "Pokemon Emerald.gba", "file_size_bytes": 19}}},
+			// RomM's real shape: a timestamp with a space in the query.
+			"path_cover_large": "/assets/romm/resources/roms/10/1/cover/big.png?ts=2026-12-12 12:26:20",
+			"files":            []map[string]any{{"id": 100, "file_name": "Pokemon Emerald.gba", "file_size_bytes": 19}}},
 		2: {"id": 2, "platform_id": 11, "platform_slug": "n64", "name": "Mario 64", "fs_name": "Mario 64.z64", "fs_size_bytes": 8 << 20,
 			"files": []map[string]any{{"id": 200, "file_name": "Mario 64.z64"}}},
 		3: {"id": 3, "platform_id": 12, "platform_slug": "psx", "name": "Game", "fs_name": "Game", "has_multiple_files": true,
@@ -212,6 +218,18 @@ func newStubRomM(t *testing.T) *stubRomM {
 		s.completions = append(s.completions, body)
 		fmt.Fprint(w, `{"session":{}}`)
 	}))
+	// Covers need no sign-in on RomM.
+	mux.HandleFunc("GET /assets/romm/resources/roms/10/1/cover/big.png", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("ts") != "2026-12-12 12:26:20" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		s.coverRequests++
+		// A wide JPEG, larger than a handheld needs, like a real cover.
+		var buf bytes.Buffer
+		_ = jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1000, 400)), nil)
+		w.Write(buf.Bytes())
+	})
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s
@@ -823,5 +841,79 @@ func TestPlatformsSharingASlugKeepTheirOwnFoldersAndNames(t *testing.T) {
 	out, _ = cli(t, "platforms")
 	if out != "2\tArcade (FBNeo) (9)\n" {
 		t.Errorf("after skipping mame, platforms printed %q", out)
+	}
+}
+
+func TestDownloadSeveralGamesShowsOneBarAndKeepsTheOnesThatWorked(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+
+	out, err := cli(t, "download", "1", "3")
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	last := -1
+	for _, line := range strings.Fields(out) {
+		var pct int
+		fmt.Sscan(line, &pct)
+		if pct < last {
+			t.Fatalf("progress went back from %d to %d: %q", last, pct, out)
+		}
+		last = pct
+	}
+	if last != 100 {
+		t.Errorf("progress ended at %d, want 100", last)
+	}
+	for _, path := range []string{"Game Boy Advance (GBA)/Pokemon Emerald.gba", "PlayStation (PSX)/Game/Game.m3u"} {
+		if _, err := os.Stat(filepath.Join(romsPath, path)); err != nil {
+			t.Errorf("%s is not on the card: %v", path, err)
+		}
+	}
+	if server.coverRequests != 0 {
+		t.Error("box art is off by default, but a cover was fetched")
+	}
+
+	// N64 has no folder on this card: that game fails, the other still lands.
+	os.Remove(filepath.Join(romsPath, "Game Boy Advance (GBA)", "Pokemon Emerald.gba"))
+	_, err = cli(t, "download", "2", "1")
+	if err == nil || !strings.Contains(err.Error(), "1 of 2 games failed") {
+		t.Fatalf("got %v, want one of two failed", err)
+	}
+	if _, err := os.Stat(filepath.Join(romsPath, "Game Boy Advance (GBA)", "Pokemon Emerald.gba")); err != nil {
+		t.Errorf("the game that worked is not on the card: %v", err)
+	}
+}
+
+func TestBoxArtSettingSavesACoverWhereBloomLooks(t *testing.T) {
+	server := newStubRomM(t)
+	romsPath := newCard(t)
+	signIn(t, server)
+	if out, _ := cli(t, "setting", "box-art"); out != "off\n" {
+		t.Fatalf("box art starts %q, want off", out)
+	}
+	if out, err := cli(t, "setting", "box-art", "on"); err != nil || out != "on\n" {
+		t.Fatalf("setting box art on: %q, %v", out, err)
+	}
+
+	if _, err := cli(t, "download", "1"); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	cover := filepath.Join(romsPath, "Game Boy Advance (GBA)", "images", "Pokemon Emerald.png")
+	img, err := png.Decode(mustOpen(t, cover))
+	if err != nil {
+		t.Fatalf("cover: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != 500 || b.Dy() != 200 {
+		t.Errorf("cover is %v, want 1000x400 shrunk to 500x200", b.Size())
+	}
+	raw, _ := os.ReadFile(cover)
+	if raw[24] != 8 || raw[25] != 6 {
+		t.Error("cover is not an 8-bit RGBA PNG, the form Bloom draws")
+	}
+
+	// A game without a cover in RomM still downloads.
+	if _, err := cli(t, "download", "3"); err != nil {
+		t.Fatalf("a game without a cover must still download: %v", err)
 	}
 }

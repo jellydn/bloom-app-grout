@@ -28,6 +28,12 @@ NEXT_PAGE="Next page >"
 ALL_MISSING="Download all missing"
 MAP_AUTOMATIC="Automatic"
 MAP_SKIP="Don't download"
+# X on a game marks it. Bloom's list draws a row ending in " [x]" as checked,
+# hands back its label without that end, and with x set prints the action
+# name as a second line when X is pressed.
+MARK_ACTION="SELECT"
+MARKED=" [x]"
+DOWNLOAD_MARKED="Download selected"
 # How long to wait for RomM to report an approval after the player presses A.
 # grout-cli polls every 5 seconds, so two polls fit.
 APPROVAL_WAIT="${GROUT_APPROVAL_WAIT:-12}"
@@ -117,9 +123,13 @@ list_items() {
     li_title="$(fit "$1")"
     li_at="$2"
     shift 2
-    printf '%s\n' "$@" >"$RUN_DIR/items"
+    # Labels come back without the mark, so compare against unmarked ones.
+    printf '%s\n' "$@" | sed "s/ \\[x\\]\$//" >"$RUN_DIR/items"
     [ -n "$li_at" ] && set -- "$@" at "$li_at"
-    li_out="$(list "$@" title "$li_title")" || return 1
+    [ -n "$LIST_X" ] && set -- "$@" x "$LIST_X"
+    li_raw="$(list "$@" title "$li_title")" || return 1
+    li_out="$(printf '%s\n' "$li_raw" | sed -n 1p)"
+    printf '%s\n' "$li_raw" | sed -n 2p >"$RUN_DIR/list_action"
     [ -n "$li_out" ] || return 1
     # Not confirmed on a device: whether list answers with the label or the
     # row number. Take either.
@@ -271,6 +281,19 @@ download_rom() {
     notify "Ready: $(fit "$dr_name" 22)" for 2
 }
 
+# Fetch every marked game in one run behind one bar. grout-cli keeps the
+# games that worked when another fails, so the marks are cleared either way.
+download_marked() {
+    dm_count="$(wc -l <"$1" | tr -d ' ')"
+    confirm "Download $dm_count games?" title "Download" action "DOWNLOAD" cancel "BACK" || return 1
+    # shellcheck disable=SC2046 # one word per id is what grout-cli wants
+    run_download "Downloading $dm_count games" download $(cut -f1 "$1")
+    dm_rc=$?
+    : >"$1"
+    [ "$dm_rc" = 0 ] && notify "Downloaded $dm_count games" for 2
+    return 0
+}
+
 # The BIOS files of one platform. Bloom keeps them in bios/ (a few systems
 # use a subfolder there), and grout-cli knows which.
 bios_files() {
@@ -393,6 +416,9 @@ browse_roms() {
     br_value="$3"
     br_offset=0
     br_last=""
+    # Marked games, as "<id>\t<name>". They stay marked across pages.
+    br_marked="$RUN_DIR/marked"
+    : >"$br_marked"
     while :; do
         if ! cli "Loading games..." roms "$br_flag" "$br_value" --offset "$br_offset" --limit "$PAGE_SIZE"; then
             show_error "$cli_rc"
@@ -406,9 +432,15 @@ browse_roms() {
         fi
 
         set --
-        [ "$br_offset" -gt 0 ] && set -- "$PREV_PAGE"
+        br_count="$(wc -l <"$br_marked" | tr -d ' ')"
+        [ "$br_count" -gt 0 ] && set -- "$DOWNLOAD_MARKED ($br_count)"
+        [ "$br_offset" -gt 0 ] && set -- "$@" "$PREV_PAGE"
         while IFS="$TAB" read -r br_id br_label; do
-            set -- "$@" "$br_label"
+            if grep -q "^$br_id$TAB" "$br_marked"; then
+                set -- "$@" "$br_label$MARKED"
+            else
+                set -- "$@" "$br_label"
+            fi
         done <"$RUN_DIR/roms"
         [ $((br_offset + PAGE_SIZE)) -lt "$br_total" ] && set -- "$@" "$NEXT_PAGE"
 
@@ -416,7 +448,8 @@ browse_roms() {
         [ "$br_end" -gt "$br_total" ] && br_end="$br_total"
                 # The range takes the end of the header, so only the name is cut.
         br_range="$((br_offset + 1))-$br_end/$br_total"
-        br_choice="$(list_items "$(fit "$br_title" $((HEADER_MAX - ${#br_range} - 1))) $br_range" "$br_last" "$@")" || return
+        br_choice="$(LIST_X="$MARK_ACTION" list_items "$(fit "$br_title" $((HEADER_MAX - ${#br_range} - 1))) $br_range" "$br_last" "$@")" || return
+        br_action="$(cat "$RUN_DIR/list_action" 2>/dev/null)"
 
         case "$br_choice" in
             "$PREV_PAGE")
@@ -429,10 +462,25 @@ browse_roms() {
                 br_last=""
                 continue
                 ;;
+            "$DOWNLOAD_MARKED"*)
+                [ "$br_action" = "$MARK_ACTION" ] && continue
+                download_marked "$br_marked" && br_last=""
+                continue
+                ;;
         esac
 
         br_id="$(id_for "$br_choice" "$RUN_DIR/roms")"
         [ -n "$br_id" ] || continue
+        if [ "$br_action" = "$MARK_ACTION" ]; then
+            br_last="$br_choice"
+            if grep -q "^$br_id$TAB" "$br_marked"; then
+                grep -v "^$br_id$TAB" "$br_marked" >"$br_marked.tmp"
+                mv "$br_marked.tmp" "$br_marked"
+            else
+                printf '%s\t%s\n' "$br_id" "$br_choice" >>"$br_marked"
+            fi
+            continue
+        fi
         # The label is "* [TAG] Name - size"; the player only needs the name.
         br_name="${br_choice% - *}"
         br_name="${br_name#\* }"
@@ -489,6 +537,23 @@ sync_saves() {
     message "$(cat "$ss_summary" 2>/dev/null)" title "Sync Saves"
 }
 
+settings_menu() {
+    sm_last=""
+    while :; do
+        sm_art="$("$GROUT_CLI" setting box-art 2>"$ERR")" || { show_error "$?"; return; }
+        if [ "$sm_art" = on ]; then sm_label="Box art: On"; else sm_label="Box art: Off"; fi
+        sm_choice="$(list_items "Settings" "$sm_last" "$sm_label")" || return
+        case "$sm_choice" in
+            "Box art: On") sm_new=off ;;
+            "Box art: Off") sm_new=on ;;
+            *) continue ;;
+        esac
+        "$GROUT_CLI" setting box-art "$sm_new" >/dev/null 2>"$ERR" || { show_error "$?"; continue; }
+        # The label carries the value, so the cursor follows the new one.
+        if [ "$sm_new" = on ]; then sm_last="Box art: On"; else sm_last="Box art: Off"; fi
+    done
+}
+
 account() {
     "$GROUT_CLI" status >"$OUT" 2>"$ERR" || { show_error "$?"; return; }
     ac_user="$(cut -f1 "$OUT")"
@@ -503,7 +568,7 @@ account() {
 main_menu() {
     mm_last=""
     while :; do
-        mm_choice="$(list_items "Grout" "$mm_last" "Browse Platforms" "Search Games" "Sync Saves" "BIOS Files" "Folder Mapping" "Account")" || return
+        mm_choice="$(list_items "Grout" "$mm_last" "Browse Platforms" "Search Games" "Sync Saves" "BIOS Files" "Folder Mapping" "Settings" "Account")" || return
         mm_last="$mm_choice"
         case "$mm_choice" in
             "Browse Platforms") browse_platforms ;;
@@ -511,6 +576,7 @@ main_menu() {
             "Sync Saves") sync_saves ;;
             "BIOS Files") bios_menu ;;
             "Folder Mapping") folder_mapping ;;
+            "Settings") settings_menu ;;
             "Account") account ;;
         esac
     done
@@ -527,6 +593,7 @@ fi
 
 SERVER=""
 LAST_SEARCH=""
+LIST_X=""
 "$GROUT_CLI" status >"$OUT" 2>"$ERR"
 case "$?" in
     0) SERVER="$(cut -f2 "$OUT")" ;;
