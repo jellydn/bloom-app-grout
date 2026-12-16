@@ -21,7 +21,7 @@ bloom-app-grout/
 │   │   ├── pairing.go
 │   │   └── sync.go
 │   ├── bloom/                 # Bloom card layout: folders, BIOS dirs, saves
-│   │   ├── romdirs.go         # slug->tag table, RomDirs scan, overrides
+│   │   ├── romdirs.go         # key(fs_slug/slug)->tag table, RomDirs scan, overrides
 │   │   ├── romdirs_test.go
 │   │   ├── bios.go            # BIOS subfolder exceptions
 │   │   └── saves.go           # Save scanning, core library resolution

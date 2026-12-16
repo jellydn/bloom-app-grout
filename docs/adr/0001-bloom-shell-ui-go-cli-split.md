@@ -23,6 +23,7 @@ Key points:
 - `pair` runs as one long-lived background job in `app.sh`; the first stdout line (`code<TAB>link`) is the signal to show the QR, and the exit code plus a second line (the username) end the flow.
 - Every list row ends in a size or a count (`label` parsing in `app.sh` strips it back off by the exact `-` separator), so a game name can never be mistaken for one of `list`'s own keywords.
 - Labels are ASCII-only and single-line (`oneLine` in `cmd/grout-cli/main.go`), so they survive any Bloom theme font.
+- Platform display names are made unique and short (`platformName`/`uniqueNames` in `cmd/grout-cli/main.go`): `app.sh` finds the chosen row by its label, so two platforms RomM both calls "Arcade" (FBNeo and MAME sets sharing a slug) would always open the first. Long RomM names are shortened to fit a handheld row or a 28-character header.
 
 ## Consequences
 

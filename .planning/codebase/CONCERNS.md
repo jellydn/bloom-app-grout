@@ -4,9 +4,9 @@
 
 ## Tech Debt
 
-**Slug→tag table is a snapshot of one Bloom preview:**
+**Key→tag table is a snapshot of one Bloom preview:**
 
-- Issue: `platformTags` in `internal/bloom/romdirs.go` is hand-maintained from the 2026-12-06 preview images. A RomM slug missing from the table (or a new Bloom system) makes the platform invisible to browsing until the player rescues it via Folder Mapping.
+- Issue: `platformTags` in `internal/bloom/romdirs.go` is hand-maintained from the 2026-12-06 preview images, keyed by RomM `fs_slug` then `slug` (the keys exist because RomM can give two platforms one slug, e.g. FBNeo/MAME both `arcade`). A RomM key missing from the table (or a new Bloom system) makes the platform invisible to browsing until the player rescues it via Folder Mapping.
 - Files: `internal/bloom/romdirs.go`
 - Impact: Low and recoverable in-app; worst case a platform shows as "no folder" and needs a manual mapping.
 - Fix approach: Add rows as Bloom/RomM slugs appear; the mapping screen already covers the gap.

@@ -42,7 +42,7 @@
 
 - Purpose: where things live on a Bloom card — system folders by tag, BIOS subfolders, save folders by core library name
 - Location: `internal/bloom/romdirs.go`, `internal/bloom/bios.go`, `internal/bloom/saves.go`
-- Contains: slug→tag table (`platformTags`), `RomDirs` scan with player overrides, `ScanSaves`, `SaveDir` via `_system/emus/<TAG>.cfg` + `config/core_names.txt`
+- Contains: key→tag table (`platformTags`, keys are `fs_slug` then `slug` — see `Platform.Keys()` in `internal/romm/client.go`), `RomDirs` scan with player overrides keyed the same way, `ScanSaves`, `SaveDir` via `_system/emus/<TAG>.cfg` + `config/core_names.txt`
 - Depends on: filesystem under `ROMS_PATH`/`BIOS_PATH`/`SAVES_PATH`
 - Used by: `cmd/grout-cli`
 

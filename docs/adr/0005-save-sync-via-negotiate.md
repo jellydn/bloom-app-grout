@@ -20,7 +20,7 @@ Implement sync in `cmd/grout-cli/sync.go` over `internal/romm/sync.go`:
 - Find the games on the card by listing RomM roms and checking `install.Installed` in each platform's Bloom folder, then match saves to games by file-name stem. When two systems hold a game of the same name, the save's core folder (`bloom.SaveDir`) disambiguates; when a game was played on two cores, the most recently modified save speaks for the slot.
 - Post md5 `content_hash` values in the fixed `autosave` slot, scoped to the on-card rom ids (capped at RomM's `MaxSyncRomIDs` of 500).
 - Carry out the server's plan: upload with the hash and session id (a `409` means the server gained a newer save meanwhile — count it as a conflict for next time), download to a `.grout-save.part` file and confirm with the written hash, and close the session with completed/failed counts.
-- Never act on `delete`: a battery save holds hours of play, and removing it is the player's call, not a sync's. Never overwrite a conflicting save either: conflicts are reported ("pick which to keep in RomM, then sync again") and left untouched.
+- Never act on `delete`: a battery save holds hours of play, and removing it is the player's call, not a sync's. Never overwrite a conflicting save either: conflicts are reported ("changed on two devices — pick one in RomM") and left untouched.
 - Before a download replaces a save, copy the old one to a timestamped file under `.backup/` in the same folder. A game whose core has never run has no known `<library>` folder yet; its download is skipped and reported as "waiting for a first play", not guessed.
 
 ## Consequences

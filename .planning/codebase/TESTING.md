@@ -33,7 +33,7 @@ go test ./cmd/grout-cli/ -run TestPair  # one CLI flow
 
 **Naming:**
 
-- Go: `Test<Thing><Behaviour>` (`TestPairShowsQRWaitsForApprovalAndSignsIn`, `TestSyncNeedsAPairedDevice`, `TestZipEntryOutsideFolderIsRefused`)
+- Go: `Test<Thing><Behaviour>` (`TestPairShowsQRWaitsForApprovalAndSignsIn`, `TestSyncNeedsAPairedDevice`, `TestPlatformsSharingASlugKeepTheirOwnFoldersAndNames`, `TestZipEntryOutsideFolderIsRefused`)
 - Shell: one scripted session per `run_app "..." answers...` case, asserted with `check`/`saw` on the stub transcript
 
 **Structure:**
