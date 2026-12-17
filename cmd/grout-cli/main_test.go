@@ -953,3 +953,104 @@ func TestMissingBoxArtFetchesCoversOnlyForGamesWithout(t *testing.T) {
 		t.Errorf("fetched %d covers, want only the first run's one", server.coverRequests)
 	}
 }
+
+// newReleaseServer answers like GitHub's release list, with the app zip at
+// /Grout.app.zip.
+func newReleaseServer(t *testing.T, appZip []byte) string {
+	t.Helper()
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Grout.app.zip" {
+			w.Write(appZip)
+			return
+		}
+		asset := fmt.Sprintf(`[{"name":"Grout.app.zip","browser_download_url":%q}]`, server.URL+"/Grout.app.zip")
+		// Newest first, as GitHub sends them. v0.10.0 is after v0.9.0 only
+		// when compared as numbers; the draft and the release without the
+		// zip must be skipped.
+		fmt.Fprintf(w, `[
+			{"tag_name":"v1.0.0","draft":true,"assets":%[1]s},
+			{"tag_name":"v0.12.0","assets":[]},
+			{"tag_name":"v0.10.0","assets":%[1]s},
+			{"tag_name":"v0.10.0-rc.1","assets":%[1]s},
+			{"tag_name":"v0.9.0","assets":%[1]s}]`, asset)
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("GROUT_RELEASES_URL", server.URL)
+	return server.URL
+}
+
+func TestUpdateCheckOffersOnlyANewerRelease(t *testing.T) {
+	newCard(t)
+	newReleaseServer(t, nil)
+	for current, want := range map[string]string{
+		"v0.9.0":       "v0.10.0\n",
+		"v0.10.0-rc.1": "v0.10.0\n",
+		"v0.10.0":      "",
+		"dev":          "v0.10.0\n",
+	} {
+		version = current
+		out, err := cli(t, "update-check")
+		if err != nil || out != want {
+			t.Errorf("as %s: got %q, %v; want %q", current, out, err, want)
+		}
+	}
+	version = "dev"
+}
+
+func TestUpdateReplacesTheAppFolder(t *testing.T) {
+	newCard(t)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, mode := range map[string]os.FileMode{"Grout.app/app.sh": 0o644, "Grout.app/bin/arm64/grout-cli": 0o755} {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(mode)
+		f, err := zw.CreateHeader(header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte("new " + name))
+	}
+	zw.Close()
+	newReleaseServer(t, buf.Bytes())
+
+	apps := t.TempDir()
+	appDir := filepath.Join(apps, "Grout.app")
+	writeFile(t, filepath.Join(appDir, "app.sh"), "old")
+	writeFile(t, filepath.Join(appDir, "stale.txt"), "old")
+
+	out, err := cli(t, "update", appDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every line goes to Bloom's progress bar, so nothing but percentages.
+	if !strings.HasPrefix(out, "0\n") || !strings.HasSuffix(out, "\n100\n") {
+		t.Errorf("printed %q, want percentages from 0 to 100", out)
+	}
+	if data, _ := os.ReadFile(filepath.Join(appDir, "app.sh")); string(data) != "new Grout.app/app.sh" {
+		t.Errorf("app.sh is %q", data)
+	}
+	if info, err := os.Stat(filepath.Join(appDir, "bin/arm64/grout-cli")); err != nil || info.Mode()&0o100 == 0 {
+		t.Errorf("grout-cli is not executable: %v %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(appDir, "stale.txt")); err == nil {
+		t.Error("files of the old app are still there")
+	}
+	if entries, _ := os.ReadDir(apps); len(entries) != 1 {
+		t.Errorf("left scratch folders next to the app: %v", entries)
+	}
+}
+
+func TestUpdateWithABadZipKeepsTheOldApp(t *testing.T) {
+	newCard(t)
+	newReleaseServer(t, []byte("not a zip"))
+	appDir := filepath.Join(t.TempDir(), "Grout.app")
+	writeFile(t, filepath.Join(appDir, "app.sh"), "old")
+
+	if _, err := cli(t, "update", appDir); err == nil {
+		t.Fatal("a bad zip was accepted")
+	}
+	if data, _ := os.ReadFile(filepath.Join(appDir, "app.sh")); string(data) != "old" {
+		t.Errorf("app.sh is %q, want the old app", data)
+	}
+}

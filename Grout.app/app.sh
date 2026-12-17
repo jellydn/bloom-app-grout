@@ -37,6 +37,7 @@ MARKED="[x] "
 # a popup and prints it as the second line, like x.
 DOWNLOAD_ACTION="DOWNLOAD"
 MISSING_ART="Download missing box art"
+CHECK_UPDATE="Check for update"
 # How long to wait for RomM to report an approval after the player presses A.
 # grout-cli polls every 5 seconds, so two polls fit.
 APPROVAL_WAIT="${GROUT_APPROVAL_WAIT:-12}"
@@ -560,18 +561,40 @@ missing_box_art() {
     message "$(cat "$mb_summary" 2>/dev/null)" title "Box Art"
 }
 
+# The update replaces this folder while app.sh runs. The shell keeps reading
+# the old copy, which stays open, but nothing after the swap should rely on
+# it, so Grout closes and the player opens the new one.
+check_update() {
+    cli "Checking for update..." update-check || { show_error "$?"; return; }
+    cu_tag="$(head -n 1 "$OUT")"
+    if [ -z "$cu_tag" ]; then
+        message "Grout $("$GROUT_CLI" version) is up to date." title "Update"
+        return
+    fi
+    confirm "Update Grout to $cu_tag?" title "Update" action "UPDATE" cancel "BACK" || return
+    run_download "Updating Grout" update "$APP_DIR" || return
+    message "Updated to $cu_tag. Open Grout again to use it." title "Update"
+    log "updated to $cu_tag"
+    exit 0
+}
+
 settings_menu() {
     sm_last=""
     while :; do
         sm_art="$("$GROUT_CLI" setting box-art 2>"$ERR")" || { show_error "$?"; return; }
         if [ "$sm_art" = on ]; then sm_label="Box art: On"; else sm_label="Box art: Off"; fi
-        sm_choice="$(list_items "Settings" "$sm_last" "$sm_label" "$MISSING_ART")" || return
+        sm_choice="$(list_items "Settings" "$sm_last" "$sm_label" "$MISSING_ART" "$CHECK_UPDATE")" || return
         case "$sm_choice" in
             "Box art: On") sm_new=off ;;
             "Box art: Off") sm_new=on ;;
             "$MISSING_ART")
                 sm_last="$sm_choice"
                 missing_box_art
+                continue
+                ;;
+            "$CHECK_UPDATE")
+                sm_last="$sm_choice"
+                check_update
                 continue
                 ;;
             *) continue ;;

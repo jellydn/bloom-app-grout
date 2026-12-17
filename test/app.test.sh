@@ -168,6 +168,19 @@ check "fetches missing box art with a summary" 1 "$(saw 'CLI: box-art --summary'
 check "shows a bar while covers arrive" 1 "$(saw 'PROGRESS: Getting box art... (ended at 100)')"
 check "says how many covers it saved" 1 "$(saw 'MESSAGE: Covers saved: 3.')"
 
+# --- Settings finds a newer release and updates the app in place ----------
+run_app "signed-in update-available" "Settings" "Check for update" YES
+check "checks GitHub for a release" 1 "$(saw 'CLI: update-check')"
+check "asks before updating, with the tag" 1 "$(saw 'CONFIRM: Update Grout to v0.4.0?')"
+check "replaces its own folder" 1 "$(saw "CLI: update $APP_DIR")"
+check "shows a bar while it downloads" 1 "$(saw 'PROGRESS: Updating Grout (ended at 100)')"
+check "asks the player to open it again" 1 "$(saw 'MESSAGE: Updated to v0.4.0. Open Grout again to use it.')"
+check "closes after the update" 0 "$(sed -n '/MESSAGE: Updated/,$p' "$TRANSCRIPT" | grep -c -- '--- list ---')"
+
+run_app "signed-in" "Settings" "Check for update"
+check "says when it is up to date" 1 "$(saw 'MESSAGE: Grout v0.3.2 is up to date.')"
+check "does not update then" 0 "$(saw 'CLI: update /')"
+
 # --- A long header is cut so the clock and Wi-Fi icons do not cover it ----
 run_app "signed-in" "Search Games" "the legend of zelda a link"
 check "cuts the name and keeps the page range" 1 "$(saw '  | "the legend of z... 1-50/120')"

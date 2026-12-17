@@ -66,8 +66,8 @@ func Install(ctx context.Context, d Downloader, rom romm.Rom, dir string, onProg
 
 	staging := filepath.Join(dir, ".grout-"+strconv.Itoa(rom.ID)+".unpack")
 	defer os.RemoveAll(staging)
-	if err := extractZip(partial, staging); err != nil {
-		return "", err
+	if err := ExtractZip(partial, staging); err != nil {
+		return "", fmt.Errorf("could not unpack the multi-file game: %w", err)
 	}
 	// A re-download replaces the old copy only once the new one is complete.
 	if err := os.RemoveAll(target); err != nil {
@@ -185,10 +185,11 @@ func WriteSynced(path string, fill func(io.Writer) error) error {
 	return file.Close()
 }
 
-func extractZip(archive, dest string) error {
+// ExtractZip unpacks archive into dest, replacing whatever dest held.
+func ExtractZip(archive, dest string) error {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
-		return fmt.Errorf("the server sent a multi-file game that is not a valid zip: %w", err)
+		return err
 	}
 	defer reader.Close()
 
@@ -232,7 +233,9 @@ func extractFile(entry *zip.File, path string) error {
 		return err
 	}
 	defer src.Close()
-	dst, err := os.Create(path)
+	// Keeps the exec bit, which an app update needs for grout-cli on a card
+	// that stores file modes.
+	dst, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644|entry.Mode().Perm()&0o111)
 	if err != nil {
 		return err
 	}

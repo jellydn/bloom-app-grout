@@ -24,6 +24,11 @@
 //	                                           have none, prints percentages
 //	grout-cli sync [--summary FILE]            syncs battery saves, prints percentages,
 //	                                           writes what it did to FILE
+//	grout-cli version                          prints this build's version
+//	grout-cli update-check                     prints the newest release tag when it is
+//	                                           newer than this build, else nothing
+//	grout-cli update <app-dir>                 replaces the app with the newest release,
+//	                                           prints percentages
 //
 // Errors go to stderr as one sentence a player can read. The exit code is 0
 // on success, 3 when there is no valid sign-in, 4 when the server is too old
@@ -54,6 +59,7 @@ import (
 	"github.com/jellydn/bloom-app-grout/internal/install"
 	"github.com/jellydn/bloom-app-grout/internal/picture"
 	"github.com/jellydn/bloom-app-grout/internal/romm"
+	"github.com/jellydn/bloom-app-grout/internal/update"
 
 	// Bloom's root filesystem cannot be trusted to carry a CA bundle, so an
 	// https RomM server needs roots built in. Go uses these only when the
@@ -67,6 +73,9 @@ const (
 	exitNoDevicePairing = 4
 	exitNeedPairing     = 5
 )
+
+// version is set at build time from the release tag.
+var version = "dev"
 
 var (
 	errNeedLogin       = errors.New("not signed in")
@@ -138,7 +147,18 @@ func loadEnv() env {
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: grout-cli pair|login|status|logout|platforms|roms|download|mappings|folders|map|bios|bios-download|sync")
+		return errors.New("usage: grout-cli pair|login|status|logout|platforms|roms|download|mappings|folders|map|bios|bios-download|sync|version|update-check|update")
+	}
+	// An update needs no sign-in or settings, so it still works when those
+	// are broken.
+	switch args[0] {
+	case "version":
+		fmt.Fprintln(out, version)
+		return nil
+	case "update-check":
+		return checkUpdate(ctx, out)
+	case "update":
+		return selfUpdate(ctx, args[1:], out)
 	}
 	e := loadEnv()
 	cfg, err := config.Load(e.configFile)
@@ -189,6 +209,39 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return missingBoxArt(ctx, client, e, cfg, rest, out)
 	}
 	return fmt.Errorf("unknown command %q", command)
+}
+
+func releasesURL() string {
+	if url := os.Getenv("GROUT_RELEASES_URL"); url != "" {
+		return url
+	}
+	return update.ReleasesURL
+}
+
+func checkUpdate(ctx context.Context, out io.Writer) error {
+	latest, err := update.Latest(ctx, releasesURL())
+	if err != nil {
+		return err
+	}
+	if update.Newer(latest.Tag, version) {
+		fmt.Fprintln(out, latest.Tag)
+	}
+	return nil
+}
+
+func selfUpdate(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) != 1 {
+		return errors.New("usage: grout-cli update <app-dir>")
+	}
+	latest, err := update.Latest(ctx, releasesURL())
+	if err != nil {
+		return err
+	}
+	if err := update.Install(ctx, latest, args[0], newPercentPrinter(out)); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, 100)
+	return nil
 }
 
 func login(ctx context.Context, e env, args []string, out io.Writer) error {

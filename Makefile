@@ -13,6 +13,8 @@ APP_DIR := $(APP_NAME).app
 # Every Bloom preview image so far is aarch64.
 ARCH := arm64
 CLI := $(APP_DIR)/bin/$(ARCH)/grout-cli
+# The release job passes the tag; the app compares it with GitHub's releases.
+VERSION ?= dev
 
 PUSH_APPS_DIR ?= /mnt/SDCARD/_system/apps
 
@@ -23,7 +25,7 @@ all: release
 # Static, so it needs nothing from the firmware's libc.
 build:
 	mkdir -p $(dir $(CLI))
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -ldflags='-s -w' -o $(CLI) ./cmd/grout-cli
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -ldflags='-s -w -X main.version=$(VERSION)' -o $(CLI) ./cmd/grout-cli
 
 test:
 	go test ./...

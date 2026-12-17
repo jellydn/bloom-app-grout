@@ -19,7 +19,7 @@ These screens are drawn by Bloom's own `bloom.elf` (TrimUI Brick, 1024×768, def
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/bloom-main-menu.png" alt="Grout main menu" width="280" /> | <img src="docs/screenshots/bloom-pairing.png" alt="QR pairing screen with the approval code in the title" width="280" /> | <img src="docs/screenshots/bloom-platforms.png" alt="Platform list with Arcade (FBNeo) and Arcade (MAME)" width="280" /> |
 | **Games, two marked with X** | **Downloading** | **Settings** |
-| <img src="docs/screenshots/bloom-multi-select.png" alt="Game list with two games marked [x] and a Y DOWNLOAD 2 button hint" width="280" /> | <img src="docs/screenshots/bloom-progress.png" alt="Progress bar while downloading two games" width="280" /> | <img src="docs/screenshots/bloom-settings.png" alt="Settings with Box art and Download missing box art" width="280" /> |
+| <img src="docs/screenshots/bloom-multi-select.png" alt="Game list with two games marked [x] and a Y DOWNLOAD 2 button hint" width="280" /> | <img src="docs/screenshots/bloom-progress.png" alt="Progress bar while downloading two games" width="280" /> | <img src="docs/screenshots/bloom-settings.png" alt="Settings with Box art, Download missing box art, and Check for update" width="280" /> |
 
 <p align="center">
   <img src="docs/screenshots/grout-cli-platforms.png" alt="grout-cli pairing, status, and platform listing against a local RomM 5.5.2 server" width="800" />
@@ -34,6 +34,7 @@ These screens are drawn by Bloom's own `bloom.elf` (TrimUI Brick, 1024×768, def
 - 🖼️ **Box art** — Optionally save each game's RomM cover where Bloom's game lists show it, and fetch covers for games already on the card.
 - 💾 **BIOS download** — Fetch one BIOS file or **Download all missing**, into `bios/` and Bloom's subfolders where a system needs them.
 - 🔄 **Save sync** — Send battery saves to RomM and fetch newer ones, for example from Grout on another handheld. RomM decides which way each save goes, and a replaced save is backed up first.
+- ⬆️ **Self-update** — **Settings > Check for update** finds the newest Grout release on GitHub and replaces the app on the card.
 - ✅ **Safe writes** — Downloads land in a hidden `.part` file and move into place only when complete, so a half-written game never shows up as a broken menu entry.
 
 ## Tech Stack
@@ -72,6 +73,8 @@ The sign-in is saved in `$CONFIG_PATH/Grout/config.json`. A downloaded game show
 In a game list, press **X** to mark games, on any page. A marked game shows `[x]` before its name, and the Y button hint shows **DOWNLOAD N**. Press **Y** to download every marked game in one run, behind one progress bar. If one game fails, the others stay on the card.
 
 **Settings > Box art** saves each game's cover from RomM when it downloads. The cover goes to `<system folder>/images/<game>.png`, where Bloom's game lists look for art, and is shrunk to at most 500 pixels. **Settings > Download missing box art** gets covers for the RomM games already on the card that have none.
+
+**Settings > Check for update** asks GitHub for the newest Grout release, pre-releases included. If it is newer, Grout asks first, downloads `Grout.app.zip`, and swaps it in for the app folder. The old app stays until the new one is unpacked and checked, so a failed download changes nothing. Grout then closes; open it again to use the new version. Settings and sign-in live in `$CONFIG_PATH`, so they stay. This needs Wi-Fi, and works from the first release that has it.
 
 Platform names are kept short so they fit on the screen, for example **SNES** and **Mega Drive**. RomM can give two platforms the same name: FBNeo and MAME sets are both "Arcade", so Grout shows **Arcade (FBNeo)** and **Arcade (MAME)**. A custom name you set in RomM is shown as it is.
 
