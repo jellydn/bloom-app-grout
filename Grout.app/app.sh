@@ -33,7 +33,9 @@ MAP_SKIP="Don't download"
 # ending in " [x]" only loses that end), so a mark is a prefix on the label.
 MARK_ACTION="SELECT"
 MARKED="[x] "
-DOWNLOAD_MARKED="Download selected"
+# Y downloads the marked games. With one action, Bloom takes it on Y without
+# a popup and prints it as the second line, like x.
+DOWNLOAD_ACTION="DOWNLOAD"
 MISSING_ART="Download missing box art"
 # How long to wait for RomM to report an approval after the player presses A.
 # grout-cli polls every 5 seconds, so two polls fit.
@@ -127,6 +129,7 @@ list_items() {
     printf '%s\n' "$@" >"$RUN_DIR/items"
     [ -n "$li_at" ] && set -- "$@" at "$li_at"
     [ -n "$LIST_X" ] && set -- "$@" x "$LIST_X"
+    [ -n "$LIST_Y" ] && set -- "$@" actions "$LIST_Y" hint "$LIST_Y_HINT"
     li_raw="$(list "$@" title "$li_title")" || return 1
     li_out="$(printf '%s\n' "$li_raw" | sed -n 1p)"
     printf '%s\n' "$li_raw" | sed -n 2p >"$RUN_DIR/list_action"
@@ -432,9 +435,7 @@ browse_roms() {
         fi
 
         set --
-        br_count="$(wc -l <"$br_marked" | tr -d ' ')"
-        [ "$br_count" -gt 0 ] && set -- "$DOWNLOAD_MARKED ($br_count)"
-        [ "$br_offset" -gt 0 ] && set -- "$@" "$PREV_PAGE"
+        [ "$br_offset" -gt 0 ] && set -- "$PREV_PAGE"
         while IFS="$TAB" read -r br_id br_label; do
             if grep -q "^$br_id$TAB" "$br_marked"; then
                 set -- "$@" "$MARKED$br_label"
@@ -448,8 +449,22 @@ browse_roms() {
         [ "$br_end" -gt "$br_total" ] && br_end="$br_total"
                 # The range takes the end of the header, so only the name is cut.
         br_range="$((br_offset + 1))-$br_end/$br_total"
-        br_choice="$(LIST_X="$MARK_ACTION" list_items "$(fit "$br_title" $((HEADER_MAX - ${#br_range} - 1))) $br_range" "$br_last" "$@")" || return
+        # Y shows only when there is something to download.
+        br_count="$(wc -l <"$br_marked" | tr -d ' ')"
+        br_y=""
+        [ "$br_count" -gt 0 ] && br_y="$DOWNLOAD_ACTION"
+        br_choice="$(LIST_X="$MARK_ACTION" LIST_Y="$br_y" LIST_Y_HINT="DOWNLOAD $br_count" \
+            list_items "$(fit "$br_title" $((HEADER_MAX - ${#br_range} - 1))) $br_range" "$br_last" "$@")" || return
         br_action="$(cat "$RUN_DIR/list_action" 2>/dev/null)"
+
+        # Not confirmed on a device: whether Y prints the action name or the
+        # hint. Any second line that is not the mark means Y.
+        if [ -n "$br_action" ] && [ "$br_action" != "$MARK_ACTION" ]; then
+            # Back from the question keeps the cursor; a download relabels rows.
+            br_last="$br_choice"
+            download_marked "$br_marked" && br_last=""
+            continue
+        fi
 
         case "$br_choice" in
             "$PREV_PAGE")
@@ -460,11 +475,6 @@ browse_roms() {
             "$NEXT_PAGE")
                 br_offset=$((br_offset + PAGE_SIZE))
                 br_last=""
-                continue
-                ;;
-            "$DOWNLOAD_MARKED"*)
-                [ "$br_action" = "$MARK_ACTION" ] && continue
-                download_marked "$br_marked" && br_last=""
                 continue
                 ;;
         esac
@@ -612,6 +622,8 @@ fi
 SERVER=""
 LAST_SEARCH=""
 LIST_X=""
+LIST_Y=""
+LIST_Y_HINT=""
 "$GROUT_CLI" status >"$OUT" 2>"$ERR"
 case "$?" in
     0) SERVER="$(cut -f2 "$OUT")" ;;

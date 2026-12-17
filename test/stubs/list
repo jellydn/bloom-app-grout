@@ -1,18 +1,23 @@
 #!/bin/sh
 # Bloom's list. An answer "X:<label>" stands for pressing X on that row: list
-# prints the label, then the name given with "x".
+# prints the label, then the name given with "x". "Y:<label>" does the same
+# with the name given with "actions".
 { echo "--- list ---"; for a in "$@"; do echo "  | $a"; done; } >>"$TRANSCRIPT"
 resp="$(_next)"
 [ -n "$resp" ] || exit 1
 case "$resp" in
-    X:*)
+    X:* | Y:*)
+        key=x
+        case "$resp" in Y:*) key=actions ;; esac
         action=""
         prev=""
         for arg in "$@"; do
-            [ "$prev" = x ] && action="$arg"
+            [ "$prev" = "$key" ] && action="$arg"
             prev="$arg"
         done
-        printf '%s\n%s\n' "${resp#X:}" "$action"
+        # Without actions, Bloom ignores Y.
+        [ -n "$action" ] || exit 1
+        printf '%s\n%s\n' "${resp#?:}" "$action"
         ;;
     *) printf '%s\n' "$resp" ;;
 esac
